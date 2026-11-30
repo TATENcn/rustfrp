@@ -6,24 +6,21 @@ import { getReloadStatus, triggerReload } from "@/api/system";
 import { useI18n } from "@/i18n";
 import { formatDuration } from "@/i18n/format";
 import { AppIcon } from "@/components/icon/AppIcon";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { IngestSettingsCard } from "@/features/certificates/ingest-settings";
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-import {
-  ActionButton,
-  ErrorState,
-  PageHeading,
-} from "@/components/common/page";
+import { ActionButton } from "@/components/common/action-button";
+import { ErrorState, Page } from "@/components/common/page";
 import { ProcessTable } from "@/components/common/process-table";
 import { Transfer } from "./transfer";
+import { IngestSettingsCard } from "@/features/certificates/ingest-settings";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Heading } from "@astryxdesign/core/Heading";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Tab, TabList } from "@astryxdesign/core/TabList";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+
 export default function Settings() {
   const [params, setParams] = useSearchParams();
   const { t, text, locale } = useI18n(),
@@ -37,8 +34,9 @@ export default function Settings() {
     queryKey: ["reload", task],
     queryFn: () => data(getReloadStatus(task!)),
     enabled: !!task,
-    refetchInterval: (q) =>
-      q.state.data?.status === "completed" || q.state.data?.status === "failed"
+    refetchInterval: (query) =>
+      query.state.data?.status === "completed" ||
+      query.state.data?.status === "failed"
         ? false
         : 2000,
   });
@@ -47,112 +45,110 @@ export default function Settings() {
     (!!task &&
       (!progress.data || progress.data.status === "running") &&
       !progress.error);
+  const tab = params.get("tab") ?? "runtime";
   return (
-    <div className="space-y-6">
-      <PageHeading
-        title={t("nav.status")}
-        description={text(
-          "管理服务运行状态与配置导入导出。FRP 版本下载已移至「版本下载」。",
-          "Manage the running service and configuration import/export. FRP downloads moved to “FRP downloads”.",
-        )}
-      >
+    <Page
+      title={t("nav.status")}
+      description={text(
+        "管理服务运行状态与配置导入导出。FRP 版本下载已移至「版本下载」。",
+        "Manage the running service and configuration import/export. FRP downloads moved to “FRP downloads”.",
+      )}
+      actions={
         <Button
-          variant="outline"
-          disabled={status.isFetching}
+          variant="secondary"
+          label={t("common.refresh")}
+          icon={<AppIcon name="refresh" />}
+          isDisabled={status.isFetching}
           onClick={() => void status.refetch()}
-        >
-          <AppIcon name="refresh" />
-          {t("common.refresh")}
-        </Button>
-      </PageHeading>
-      <Tabs
-        value={params.get("tab") ?? "runtime"}
-        onValueChange={(tab) => setParams({ tab })}
-        className="gap-6"
+        />
+      }
+    >
+      <TabList
+        role="tablist"
+        value={tab}
+        onChange={(value) => setParams({ tab: value })}
+        hasDivider
       >
-        <TabsList className="max-w-full">
-          <TabsTrigger value="runtime">
-            {text("运行状态", "Runtime")}
-          </TabsTrigger>
-          <TabsTrigger value="transfer">
-            {text("导入导出", "Import & export")}
-          </TabsTrigger>
-          <TabsTrigger value="certificates">
-            {text("证书通道", "Certificate channels")}
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="runtime" className="space-y-6">
-          <ErrorState
-            error={status.error}
-            retry={() => void status.refetch()}
-          />
-          <Card className="shadow-none">
-            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
-              <div className="space-y-1.5">
-                <CardTitle>{text("服务概览", "Service overview")}</CardTitle>
-                <CardDescription>
-                  {text(
-                    "查看当前配置规模及服务运行时间。",
-                    "Configuration totals and current service uptime.",
-                  )}
-                </CardDescription>
-              </div>
-              <ActionButton
-                variant="outline"
-                busy={pending}
-                onClick={() => reload.mutate()}
-              >
-                <AppIcon name="refresh" />
-                {t("app.reload")}
-              </ActionButton>
-            </CardHeader>
-            <CardContent>
-              <dl className="grid grid-cols-2 gap-x-8 gap-y-6 lg:grid-cols-4">
-                {[
-                  [
-                    text("运行时间", "Uptime"),
-                    status.data
-                      ? formatDuration(status.data.uptime_secs, locale)
-                      : "—",
-                  ],
-                  [
-                    text("服务器", "Profiles"),
-                    status.data?.total_profiles ?? "—",
-                  ],
-                  [
-                    text("代理规则", "Proxies"),
-                    status.data?.total_proxies ?? "—",
-                  ],
-                  [
-                    text("访问者", "Visitors"),
-                    status.data?.total_visitors ?? "—",
-                  ],
-                ].map(([label, value]) => (
-                  <div key={label}>
-                    <dt className="text-sm text-muted-foreground">{label}</dt>
-                    <dd className="mt-2 text-2xl font-semibold tracking-tight">
-                      {value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </CardContent>
+        <Tab
+          value="runtime"
+          label={text("运行状态", "Runtime")}
+          panelId="settings-runtime"
+        />
+        <Tab
+          value="transfer"
+          label={text("导入导出", "Import & export")}
+          panelId="settings-transfer"
+        />
+        <Tab
+          value="certificates"
+          label={text("证书通道", "Certificate channels")}
+          panelId="settings-certificates"
+        />
+      </TabList>
+      {tab === "runtime" && (
+        <VStack gap={6} id="settings-runtime" role="tabpanel">
+          <ErrorState error={status.error} retry={() => void status.refetch()} />
+          <Card>
+            <VStack gap={4}>
+              <HStack justify="between" align="start" wrap="wrap" gap={4}>
+                <VStack gap={1}>
+                  <Heading level={2}>
+                    {text("服务概览", "Service overview")}
+                  </Heading>
+                  <Text type="supporting">
+                    {text(
+                      "查看当前配置规模及服务运行时间。",
+                      "Configuration totals and current service uptime.",
+                    )}
+                  </Text>
+                </VStack>
+                <ActionButton
+                  variant="secondary"
+                  busy={pending}
+                  icon={<AppIcon name="refresh" />}
+                  onClick={() => reload.mutate()}
+                >
+                  {t("app.reload")}
+                </ActionButton>
+              </HStack>
+              <MetadataList columns={4} label={{ position: "top" }}>
+                <MetadataListItem label={text("运行时间", "Uptime")}>
+                  {status.data
+                    ? formatDuration(status.data.uptime_secs, locale)
+                    : "—"}
+                </MetadataListItem>
+                <MetadataListItem label={text("服务器", "Profiles")}>
+                  {status.data?.total_profiles ?? "—"}
+                </MetadataListItem>
+                <MetadataListItem label={text("代理规则", "Proxies")}>
+                  {status.data?.total_proxies ?? "—"}
+                </MetadataListItem>
+                <MetadataListItem label={text("访问者", "Visitors")}>
+                  {status.data?.total_visitors ?? "—"}
+                </MetadataListItem>
+              </MetadataList>
+            </VStack>
           </Card>
           {task && (
-            <Alert>
-              <AppIcon name="info" />
-              <AlertTitle>
-                {progress.data?.status === "completed"
+            <Banner
+              status={
+                progress.data?.status === "failed"
+                  ? "error"
+                  : progress.data?.status === "completed"
+                    ? "success"
+                    : "info"
+              }
+              title={
+                progress.data?.status === "completed"
                   ? text("配置已重新加载", "Configuration reloaded")
                   : progress.data?.status === "failed"
                     ? text("重载失败", "Reload failed")
-                    : text("正在重新加载配置", "Reloading configuration")}
-              </AlertTitle>
-              <AlertDescription>
-                {text("影响的服务器数量：", "Profiles affected: ")}
-                {progress.data?.profiles_affected ?? "—"}
-              </AlertDescription>
-            </Alert>
+                    : text("正在重新加载配置", "Reloading configuration")
+              }
+              description={`${text("影响的服务器数量：", "Profiles affected: ")}${
+                progress.data?.profiles_affected ?? "—"
+              }`}
+            />
           )}
           <ErrorState
             error={
@@ -162,39 +158,41 @@ export default function Settings() {
                 : null)
             }
           />
-          <div className="space-y-4">
-            <div>
-              <h2 className="text-base font-semibold">
-                {text("FRP 进程", "FRP processes")}
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
+          <VStack gap={4}>
+            <VStack gap={1}>
+              <Heading level={2}>{text("FRP 进程", "FRP processes")}</Heading>
+              <Text type="supporting">
                 {text(
                   "查看每个服务器的进程与连接状态。",
                   "Process and connection health for each server.",
                 )}
-              </p>
-            </div>
+              </Text>
+            </VStack>
             <ProcessTable processes={status.data?.processes ?? []} />
-          </div>
-        </TabsContent>
-        <TabsContent value="transfer">
+          </VStack>
+        </VStack>
+      )}
+      {tab === "transfer" && (
+        <div id="settings-transfer" role="tabpanel">
           <Transfer />
-        </TabsContent>
-        <TabsContent value="certificates" className="space-y-6">
-          <div>
-            <h2 className="text-base font-semibold">
+        </div>
+      )}
+      {tab === "certificates" && (
+        <VStack gap={6} id="settings-certificates" role="tabpanel">
+          <VStack gap={1}>
+            <Heading level={2}>
               {text("证书接收端点", "Certificate ingest endpoint")}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
+            </Heading>
+            <Text type="supporting">
               {text(
                 "Certd 推送证书的目标地址。这是平台级设置：端口与推送地址在这里统一配置，单个证书用哪个通道在「证书」页决定。",
                 "Where Certd pushes certificates. This is a platform-wide setting: the port and push URL are configured here, while each certificate chooses its channel on the Certificates page.",
               )}
-            </p>
-          </div>
+            </Text>
+          </VStack>
           <IngestSettingsCard />
-        </TabsContent>
-      </Tabs>
-    </div>
+        </VStack>
+      )}
+    </Page>
   );
 }

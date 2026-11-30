@@ -1,15 +1,21 @@
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import {
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { EmptyState } from "@/components/common/page";
 import { useI18n } from "@/i18n";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+
 export type ChartPoint = { timestamp: number; [key: string]: number };
+
+export type ChartSeries = Record<string, { label: string; color: string }>;
 
 /**
  * Upper bound on points actually drawn.
@@ -64,7 +70,7 @@ export function MetricsChart({
   domain,
 }: {
   points: ChartPoint[];
-  config: ChartConfig;
+  config: ChartSeries;
   format: (value: number) => string;
   label: string;
   domain?: [number, number];
@@ -84,84 +90,112 @@ export function MetricsChart({
         )}
       />
     );
+  const span = series.at(-1)!.timestamp - series[0]!.timestamp;
   return (
-    <ChartContainer
-      config={config}
-      className="aspect-auto h-[280px] w-full"
-      aria-label={label}
-    >
-      <LineChart
-        accessibilityLayer
-        data={series}
-        margin={{ left: 0, right: 16, top: 12, bottom: 0 }}
-      >
-        <CartesianGrid vertical={false} strokeDasharray="3 3" />
-        <XAxis
-          dataKey="timestamp"
-          type="number"
-          domain={["dataMin", "dataMax"]}
-          tickFormatter={(v) =>
-            new Date(v).toLocaleTimeString(locale, {
-              hour: "2-digit",
-              minute: "2-digit",
-                second:
-                  series.at(-1)!.timestamp - series[0]!.timestamp < 300_000
-                    ? "2-digit"
-                    : undefined,
-            })
-          }
-          tickLine={false}
-          axisLine={false}
-          minTickGap={45}
-          tickMargin={12}
-        />
-        <YAxis
-          width={72}
-          domain={domain ?? [0, "auto"]}
-          tickFormatter={(value) => format(value).replaceAll(" ", "\u00a0")}
-          tick={{ fontSize: 11 }}
-          tickLine={false}
-          axisLine={false}
-          tickMargin={8}
-        />
-        <ChartTooltip
-          cursor={{ stroke: "var(--border)" }}
-          content={
-            <ChartTooltipContent
-              labelFormatter={(_, payload) =>
-                new Date(payload[0]?.payload.timestamp ?? 0).toLocaleTimeString(
-                  locale,
-                )
-              }
-              formatter={(value, name) => (
-                <div className="flex min-w-40 justify-between gap-5">
-                  <span className="text-muted-foreground">
-                    {config[String(name)]?.label ?? String(name)}
-                  </span>
-                  <span className="font-mono font-medium">
-                    {format(Number(value))}
-                  </span>
-                </div>
-              )}
+    <VStack gap={3}>
+      <HStack gap={4}>
+        {Object.entries(config).map(([key, entry]) => (
+          <HStack key={key} gap={1.5} align="center">
+            <span
+              className="inline-block h-0.5 w-4 rounded-full"
+              style={{ backgroundColor: entry.color }}
             />
-          }
-        />
-        <ChartLegend content={<ChartLegendContent />} />
-        {Object.keys(config).map((key, index) => (
-          <Line
-            key={key}
-            dataKey={key}
-            type="monotone"
-            stroke={`var(--color-${key})`}
-            strokeWidth={2}
-            strokeDasharray={index === 1 ? "4 3" : undefined}
-            dot={series.length === 1 ? { r: 3 } : false}
-            activeDot={{ r: 4 }}
-            isAnimationActive={false}
-            connectNulls={false}
-          />
+            <Text type="supporting">{entry.label}</Text>
+          </HStack>
         ))}
-      </LineChart>
-    </ChartContainer>
+      </HStack>
+      <div className="h-[280px] w-full" role="img" aria-label={label}>
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart
+            accessibilityLayer
+            data={series}
+            margin={{ left: 0, right: 16, top: 12, bottom: 0 }}
+          >
+            <CartesianGrid
+              vertical={false}
+              strokeDasharray="3 3"
+              stroke="var(--color-border)"
+            />
+            <XAxis
+              dataKey="timestamp"
+              type="number"
+              domain={["dataMin", "dataMax"]}
+              tickFormatter={(value) =>
+                new Date(value).toLocaleTimeString(locale, {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: span < 300_000 ? "2-digit" : undefined,
+                })
+              }
+              tickLine={false}
+              axisLine={false}
+              minTickGap={45}
+              tickMargin={12}
+              tick={{ fontSize: 11, fill: "var(--color-text-secondary)" }}
+            />
+            <YAxis
+              width={72}
+              domain={domain ?? [0, "auto"]}
+              tickFormatter={(value) => format(value).replaceAll(" ", "\u00a0")}
+              tick={{ fontSize: 11, fill: "var(--color-text-secondary)" }}
+              tickLine={false}
+              axisLine={false}
+              tickMargin={8}
+            />
+            <Tooltip
+              cursor={{ stroke: "var(--color-border-emphasized)" }}
+              content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const point = payload[0]?.payload as ChartPoint | undefined;
+                return (
+                  <div
+                    className="rounded-md border border-border p-2 shadow-md"
+                    style={{ backgroundColor: "var(--color-background-popover)" }}
+                  >
+                    <VStack gap={1}>
+                      <Text type="supporting">
+                        {point
+                          ? new Date(point.timestamp).toLocaleTimeString(locale)
+                          : ""}
+                      </Text>
+                      {payload.map((entry) => (
+                        <HStack
+                          key={String(entry.dataKey)}
+                          gap={3}
+                          justify="between"
+                          align="center"
+                        >
+                          <Text type="supporting">
+                            {config[String(entry.dataKey)]?.label ??
+                              String(entry.dataKey)}
+                          </Text>
+                          <Text weight="semibold" hasTabularNumbers>
+                            {format(Number(entry.value))}
+                          </Text>
+                        </HStack>
+                      ))}
+                    </VStack>
+                  </div>
+                );
+              }}
+            />
+            {Object.keys(config).map((key, index) => (
+              <Line
+                key={key}
+                dataKey={key}
+                type="monotone"
+                stroke={config[key]!.color}
+                strokeWidth={2}
+                strokeDasharray={index === 1 ? "4 3" : undefined}
+                dot={series.length === 1 ? { r: 3 } : false}
+                activeDot={{ r: 4 }}
+                isAnimationActive={false}
+                connectNulls={false}
+              />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </VStack>
   );
 }

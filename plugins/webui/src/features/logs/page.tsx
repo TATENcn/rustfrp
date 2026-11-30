@@ -1,19 +1,24 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { toast } from "sonner";
+import { useToast } from "@astryxdesign/core/Toast";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Tab, TabList } from "@astryxdesign/core/TabList";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { getLogs } from "@/api/logs";
 import { data, useProfiles } from "@/hooks/api";
 import { useI18n } from "@/i18n";
 import { formatLogLines } from "@/components/logs/format";
 import { AppIcon } from "@/components/icon/AppIcon";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Choice, ErrorState, PageHeading } from "@/components/common/page";
+import { Choice, ErrorState, Page } from "@/components/common/page";
+
 export default function Logs() {
   const { t, text, locale } = useI18n(),
     profiles = useProfiles();
+  const showToast = useToast();
   const [profile, setProfile] = useState(""),
     [stream, setStream] = useState("combined"),
     [lines, setLines] = useState("200"),
@@ -37,9 +42,8 @@ export default function Logs() {
     query.dataUpdatedAt > cleared ? (query.data?.content ?? "") : "";
   const items = useMemo(
     () =>
-      formatLogLines(content).filter(
-        (row) =>
-          row.text && row.text.toLowerCase().includes(search.toLowerCase()),
+      formatLogLines(content).filter((row) =>
+        row.text.toLowerCase().includes(search.toLowerCase()),
       ),
     [content, search],
   );
@@ -61,32 +65,35 @@ export default function Logs() {
     URL.revokeObjectURL(url);
   };
   return (
-    <div className="space-y-6">
-      <PageHeading
-        title={t("nav.logs")}
-        description={text(
-          "筛选运行日志，定位连接与配置问题。",
-          "Inspect runtime output and troubleshoot connections.",
-        )}
-      >
-        <Button variant="outline" disabled={!content} onClick={download}>
-          <AppIcon name="download" />
-          {text("下载", "Download")}
-        </Button>
-        <Button
-          disabled={!selected || query.isFetching}
-          onClick={() => {
-            setCleared(0);
-            void query.refetch();
-          }}
-        >
-          <AppIcon
-            name="refresh"
-            className={query.isFetching ? "animate-spin" : ""}
+    <Page
+      title={t("nav.logs")}
+      description={text(
+        "筛选运行日志，定位连接与配置问题。",
+        "Inspect runtime output and troubleshoot connections.",
+      )}
+      actions={
+        <>
+          <Button
+            variant="secondary"
+            label={text("下载", "Download")}
+            icon={<AppIcon name="download" />}
+            isDisabled={!content}
+            onClick={download}
           />
-          {t("common.refresh")}
-        </Button>
-      </PageHeading>
+          <Button
+            variant="primary"
+            label={t("common.refresh")}
+            icon={<AppIcon name="refresh" />}
+            isDisabled={!selected}
+            isLoading={query.isFetching}
+            onClick={() => {
+              setCleared(0);
+              void query.refetch();
+            }}
+          />
+        </>
+      }
+    >
       <ErrorState
         error={query.error || profiles.error}
         retry={() => {
@@ -94,17 +101,17 @@ export default function Logs() {
           void query.refetch();
         }}
       />
-      <div className="flex flex-wrap gap-3">
+      <HStack gap={3} wrap="wrap" align="end">
         <Choice
           label={t("logs.selectProfile")}
-          value={selected}
-          options={scoped.map((p) => ({
-            label: p.name,
-            value: p.id!,
+          value={selected ?? ""}
+          options={scoped.map((item) => ({
+            label: item.name,
+            value: item.id!,
           }))}
-          className="w-full sm:w-56"
-          onChange={(v) => {
-            setProfile(v);
+          width={224}
+          onChange={(value) => {
+            setProfile(value);
             setCleared(0);
           }}
         />
@@ -116,77 +123,84 @@ export default function Logs() {
             label: text(`最近 ${value} 行`, `Last ${value} lines`),
           }))}
           onChange={setLines}
-          className="w-40"
+          width={144}
         />
-        <div className="relative min-w-40 flex-1 sm:max-w-sm">
-          <AppIcon
-            name="search"
-            className="absolute left-3 top-2.5 text-muted-foreground"
-          />
-          <Input
-            className="pl-9"
-            aria-label={t("common.search")}
-            placeholder={text("搜索日志…", "Search logs…")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-      </div>
-      <section className="overflow-hidden rounded-xl border">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2">
-          <Tabs
+        <TextInput
+          label={t("common.search")}
+          isLabelHidden
+          type="search"
+          startIcon={<AppIcon name="search" />}
+          placeholder={text("搜索日志…", "Search logs…")}
+          value={search}
+          onChange={setSearch}
+          width={320}
+        />
+      </HStack>
+      <Card padding={0}>
+        <HStack
+          justify="between"
+          wrap="wrap"
+          gap={2}
+          className="border-b border-border px-3 py-2"
+        >
+          <TabList
+            role="tablist"
             value={stream}
-            onValueChange={(v) => {
-              setStream(v);
+            onChange={(value) => {
+              setStream(value);
               setCleared(0);
             }}
           >
-            <TabsList>
-              {["combined", "stdout", "stderr"].map((s) => (
-                <TabsTrigger key={s} value={s}>
-                  {t(`logs.${s}` as "logs.combined")}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-          <div className="flex gap-1">
+            {["combined", "stdout", "stderr"].map((value) => (
+              <Tab
+                key={value}
+                value={value}
+                label={t(`logs.${value}` as "logs.combined")}
+                panelId="log-output"
+              />
+            ))}
+          </TabList>
+          <HStack gap={1}>
             <Button
               variant="ghost"
               size="sm"
-              disabled={!content}
+              label={text("复制", "Copy")}
+              icon={<AppIcon name="copy" />}
+              isDisabled={!content}
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(content);
-                  toast.success(text("日志已复制", "Logs copied"));
+                  showToast({ body: text("日志已复制", "Logs copied") });
                 } catch {
-                  toast.error(text("复制失败", "Copy failed"));
+                  showToast({
+                    body: text("复制失败", "Copy failed"),
+                    type: "error",
+                  });
                 }
               }}
-            >
-              <AppIcon name="copy" />
-              {text("复制", "Copy")}
-            </Button>
+            />
             <Button
               variant="ghost"
               size="sm"
-              disabled={!content}
+              label={text("清空", "Clear")}
+              isDisabled={!content}
               onClick={() => setCleared(Date.now())}
-            >
-              {text("清空", "Clear")}
-            </Button>
-          </div>
-        </div>
+            />
+          </HStack>
+        </HStack>
         <div
           ref={parent}
+          id="log-output"
           tabIndex={0}
-          role="region"
+          role="tabpanel"
           aria-label={text("日志输出", "Log output")}
-          className="log-console h-[58vh] min-h-80 overflow-auto bg-zinc-950 py-3 text-zinc-200"
+          className="log-console h-[58vh] min-h-80 overflow-auto py-3"
+          style={{ backgroundColor: "#09090b", color: "#e4e4e7" }}
         >
           {!items.length ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-zinc-500">
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-sm">
               <AppIcon name="logs" size={24} />
-              <p>
+              <Text type="supporting">
                 {query.isFetching
                   ? text("正在读取日志…", "Loading logs…")
                   : !selected
@@ -195,7 +209,7 @@ export default function Logs() {
                         "Select a server to view logs",
                       )
                     : text("没有匹配的日志", "No matching log entries")}
-              </p>
+              </Text>
             </div>
           ) : (
             <div
@@ -205,21 +219,22 @@ export default function Logs() {
                 width: "100%",
               }}
             >
-              {virtual.getVirtualItems().map((v) => {
-                const row = items[v.index]!;
+              {virtual.getVirtualItems().map((virtualRow) => {
+                const row = items[virtualRow.index]!;
                 return (
                   <div
                     key={row.id}
-                    data-index={v.index}
+                    data-index={virtualRow.index}
                     ref={virtual.measureElement}
                     className="absolute left-0 top-0 flex w-full items-start font-mono text-xs leading-7 hover:bg-white/5"
-                    style={{ transform: `translateY(${v.start}px)` }}
+                    style={{ transform: `translateY(${virtualRow.start}px)` }}
                   >
-                    <span className="w-12 shrink-0 select-none pr-3 text-right text-zinc-600">
+                    <span className="w-12 shrink-0 select-none pr-3 text-right opacity-50">
                       {row.number}
                     </span>
                     <span
-                      className="min-w-0 flex-1 whitespace-pre-wrap break-all border-l border-zinc-800 px-4"
+                      className="min-w-0 flex-1 whitespace-pre-wrap break-all border-l px-4"
+                      style={{ borderColor: "#27272a" }}
                       dangerouslySetInnerHTML={{ __html: row.html }}
                     />
                   </div>
@@ -228,15 +243,21 @@ export default function Logs() {
             </div>
           )}
         </div>
-        <div className="flex justify-between gap-3 border-t px-4 py-2.5 text-xs text-muted-foreground">
-          <span>{text(`${items.length} 行`, `${items.length} entries`)}</span>
-          <span>
+        <HStack
+          justify="between"
+          gap={3}
+          className="border-t border-border px-4 py-2.5"
+        >
+          <Text type="supporting">
+            {text(`${items.length} 行`, `${items.length} entries`)}
+          </Text>
+          <Text type="supporting">
             {query.dataUpdatedAt
               ? new Date(query.dataUpdatedAt).toLocaleTimeString(locale)
               : "—"}
-          </span>
-        </div>
-      </section>
-    </div>
+          </Text>
+        </HStack>
+      </Card>
+    </Page>
   );
 }

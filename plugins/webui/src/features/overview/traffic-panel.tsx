@@ -1,28 +1,25 @@
 import { useState } from "react";
 import { useProfiles } from "@/hooks/api";
-import { Choice } from "@/components/common/page";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
 import {
   Table,
   TableBody,
   TableCell,
-  TableHead,
   TableHeader,
+  TableHeaderCell,
   TableRow,
-} from "@/components/ui/table";
-import { Link } from "react-router-dom";
+} from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import type { MetricsHistory, ProcessInfo } from "@/api/types";
 import { useI18n } from "@/i18n";
 import { formatBytes } from "@/i18n/format";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/common/page";
+import { Choice, EmptyState } from "@/components/common/page";
 import { MetricsChart } from "./metrics-chart";
 import { trafficAnalysis } from "./traffic-data";
 
@@ -47,13 +44,15 @@ export function TrafficPanel({
   const collection = history?.traffic_collection;
   const profiles =
     (scope === "proxy" ? collection?.proxies : collection?.profiles)?.filter(
-      (p) => server === "all" || String(p.profile_id) === server,
+      (profile) => server === "all" || String(profile.profile_id) === server,
     ) ?? [];
-  const collecting = profiles.filter((p) => p.state === "collecting");
+  const collecting = profiles.filter((profile) => profile.state === "collecting");
   const issues = profiles.filter(
-    (p) =>
-      !["stopped", "collecting"].includes(p.state) &&
-      (detail === "all" || !("proxy_id" in p) || String(p.proxy_id) === detail),
+    (profile) =>
+      !["stopped", "collecting"].includes(profile.state) &&
+      (detail === "all" ||
+        !("proxy_id" in profile) ||
+        String(profile.proxy_id) === detail),
   );
   const raw =
     scope === "host"
@@ -62,40 +61,42 @@ export function TrafficPanel({
         ? (history?.proxy_traffic ?? [])
         : (history?.traffic ?? []);
   const scoped = raw.filter(
-    (s) =>
-      scope === "host" || server === "all" || String(s.profile_id) === server,
+    (sample) =>
+      scope === "host" || server === "all" || String(sample.profile_id) === server,
   );
-  const detailKey = (s: (typeof raw)[number]) =>
+  const detailKey = (sample: (typeof raw)[number]) =>
     scope === "host"
-      ? (s.interface ?? "")
+      ? (sample.interface ?? "")
       : scope === "proxy"
-        ? String(s.proxy_id)
-        : String(s.profile_id);
+        ? String(sample.proxy_id)
+        : String(sample.profile_id);
   const selected = scoped.filter(
-    (s) => detail === "all" || detailKey(s) === detail,
+    (sample) => detail === "all" || detailKey(sample) === detail,
   );
   const { points, receivedTotal, sentTotal } = trafficAnalysis(
     selected,
     cutoff,
   );
   const serverName = (id: number) =>
-    configurations.data?.find((p) => p.id === id)?.name ??
-    processes.find((p) => p.profile_id === id)?.profile_name ??
+    configurations.data?.find((profile) => profile.id === id)?.name ??
+    processes.find((process) => process.profile_id === id)?.profile_name ??
     `#${id}`;
   const nameFor = (key: string) =>
     scope === "host"
       ? key
       : scope === "proxy"
-        ? (collection?.proxies?.find((p) => String(p.proxy_id) === key)?.name ??
-          `#${key}`)
+        ? (collection?.proxies?.find((proxy) => String(proxy.proxy_id) === key)
+            ?.name ?? `#${key}`)
         : serverName(Number(key));
   const keys = [
     ...new Set([
       ...scoped.map(detailKey),
       ...(scope === "proxy"
         ? profiles
-            .filter((p) => "proxy_id" in p)
-            .map((p) => String("proxy_id" in p ? p.proxy_id : ""))
+            .filter((profile) => "proxy_id" in profile)
+            .map((profile) =>
+              String("proxy_id" in profile ? profile.proxy_id : ""),
+            )
         : []),
     ]),
   ];
@@ -103,16 +104,19 @@ export function TrafficPanel({
     .filter((key) => detail === "all" || key === detail)
     .map((key) => ({
       key,
+      name: nameFor(key),
       ...trafficAnalysis(
-        scoped.filter((s) => detailKey(s) === key),
+        scoped.filter((sample) => detailKey(sample) === key),
         cutoff,
       ),
     }));
-  const first = selected.filter((s) => Date.parse(s.timestamp) >= cutoff).at(0);
+  const first = selected
+    .filter((sample) => Date.parse(sample.timestamp) >= cutoff)
+    .at(0);
   const serverIds = [
     ...new Set([
-      ...(collection?.profiles ?? []).map((p) => p.profile_id),
-      ...(history?.traffic ?? []).map((s) => s.profile_id),
+      ...(collection?.profiles ?? []).map((profile) => profile.profile_id),
+      ...(history?.traffic ?? []).map((sample) => sample.profile_id),
     ]),
   ];
   const labels: Record<string, string> = {
@@ -159,53 +163,51 @@ export function TrafficPanel({
         : issues.length
           ? text("尚未采集到流量", "No traffic samples available")
           : profiles.length
-            ? text(
-                "启动连接后采集流量",
-                "Start a connection to collect traffic",
-              )
+            ? text("启动连接后采集流量", "Start a connection to collect traffic")
             : text("暂无可监控的连接", "No connections to monitor");
   return (
-    <Card className="min-w-0 shadow-none">
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>{text("网络流量", "Network traffic")}</CardTitle>
-          <Badge variant="outline">
-            {scope === "host" ? (
-              text(
-                "整机 / 当前网络命名空间",
-                "Host / current network namespace",
-              )
-            ) : (
-              <>
-                {collecting.length
+    <Card>
+      <VStack gap={4}>
+        <HStack justify="between" wrap="wrap" gap={2} align="start">
+          <VStack gap={1}>
+            <HStack gap={2} align="center">
+              <Heading level={2}>{text("网络流量", "Network traffic")}</Heading>
+              <Badge
+                variant="neutral"
+                label={
+                  scope === "host"
+                    ? text(
+                        "整机 / 当前网络命名空间",
+                        "Host / current network namespace",
+                      )
+                    : collecting.length
+                      ? text(
+                          `${collecting.length} 个实例采集中`,
+                          `${collecting.length} collecting`,
+                        )
+                      : text("未采集", "Not collecting")
+                }
+              />
+            </HStack>
+            <Text type="supporting">
+              {scope === "host"
+                ? text(
+                    "网卡收发包含此主机所有应用，不受工作环境筛选限制。",
+                    "Interface traffic includes all applications, independent of the selected environment.",
+                  )
+                : scope === "proxy"
                   ? text(
-                      `${collecting.length} 个实例采集中`,
-                      `${collecting.length} collecting`,
+                      "入站为送达本地服务的数据，出站为本地服务返回的数据。",
+                      "Inbound is delivered to the local service; outbound is returned by it.",
                     )
-                  : text("未采集", "Not collecting")}
-              </>
-            )}
-          </Badge>
-        </div>
-        <CardDescription>
-          {scope === "host"
-            ? text(
-                "网卡收发包含此主机所有应用，不受工作环境筛选限制。",
-                "Interface traffic includes all applications, independent of the selected environment.",
-              )
-            : scope === "proxy"
-              ? text(
-                  "入站为送达本地服务的数据，出站为本地服务返回的数据。",
-                  "Inbound is delivered to the local service; outbound is returned by it.",
-                )
-              : text(
-                  "到 FRP 服务器的 TCP 收发速率（含心跳与加密开销）。",
-                  "TCP transfer rate to FRP servers, including heartbeats and encryption overhead.",
-                )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  : text(
+                      "到 FRP 服务器的 TCP 收发速率（含心跳与加密开销）。",
+                      "TCP transfer rate to FRP servers, including heartbeats and encryption overhead.",
+                    )}
+            </Text>
+          </VStack>
+        </HStack>
+        <Grid columns={{ minWidth: 190 }} gap={2}>
           <Choice
             label={text("流量时间范围", "Traffic time range")}
             value={period}
@@ -260,38 +262,38 @@ export function TrafficPanel({
               ]}
             />
           )}
-        </div>
-        <div className="grid grid-cols-2 gap-3 rounded-lg border p-3">
+        </Grid>
+        <div className="grid grid-cols-2 gap-3 rounded-lg border border-border p-3">
           <div>
-            <p className="text-xs text-muted-foreground">
+            <Text type="supporting">
               {text("区间入站", "Window inbound")}
-            </p>
-            <p className="text-lg font-semibold tabular-nums">
+            </Text>
+            <Text display="block" size="lg" weight="semibold" hasTabularNumbers>
               {points.length ? formatBytes(receivedTotal, locale) : "—"}
-            </p>
+            </Text>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">
+            <Text type="supporting">
               {text("区间出站", "Window outbound")}
-            </p>
-            <p className="text-lg font-semibold tabular-nums">
+            </Text>
+            <Text display="block" size="lg" weight="semibold" hasTabularNumbers>
               {points.length ? formatBytes(sentTotal, locale) : "—"}
-            </p>
+            </Text>
           </div>
         </div>
         {first && (
-          <p className="text-xs text-muted-foreground">
+          <Text type="supporting">
             {text("当前缓存起点：", "Available samples from: ")}
             {new Date(first.timestamp).toLocaleString(locale)}
-          </p>
+          </Text>
         )}
         {scope === "host" && collection?.host_state !== "collecting" && (
-          <p role="status" className="text-sm text-muted-foreground">
+          <Text color="secondary">
             {text(
               "网卡采集不可用或正在初始化",
               "Interface collection unavailable or initializing",
             )}
-          </p>
+          </Text>
         )}
         {points.length ? (
           <MetricsChart
@@ -299,11 +301,14 @@ export function TrafficPanel({
             config={{
               received: {
                 label: text("接收", "Received"),
-                color: "var(--chart-1)",
+                color: "var(--color-info)",
               },
-              sent: { label: text("发送", "Sent"), color: "var(--chart-3)" },
+              sent: {
+                label: text("发送", "Sent"),
+                color: "var(--color-success)",
+              },
             }}
-            format={(n) => formatBytes(n, locale) + "/s"}
+            format={(value) => formatBytes(value, locale) + "/s"}
             label={text("网络流量趋势", "Network traffic chart")}
           />
         ) : (
@@ -332,42 +337,40 @@ export function TrafficPanel({
             }
           >
             {!collecting.length && (
-              <Button asChild variant="outline">
-                <Link to="/bindings">
-                  {text("查看连接", "View connections")}
-                </Link>
-              </Button>
+              <Button
+                variant="secondary"
+                label={text("查看连接", "View connections")}
+                href="/bindings"
+              />
             )}
           </EmptyState>
         )}
         {(unavailable || stale) && points.length > 0 && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {title}
-          </p>
+          <Text color="secondary">{title}</Text>
         )}
         {!!rows.length && (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{text("统计对象", "Source")}</TableHead>
-                <TableHead className="text-right">
+                <TableHeaderCell>{text("统计对象", "Source")}</TableHeaderCell>
+                <TableHeaderCell className="text-right">
                   {text("区间入站", "Inbound")}
-                </TableHead>
-                <TableHead className="text-right">
+                </TableHeaderCell>
+                <TableHeaderCell className="text-right">
                   {text("区间出站", "Outbound")}
-                </TableHead>
+                </TableHeaderCell>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((row) => (
                 <TableRow key={row.key}>
-                  <TableCell>{nameFor(row.key)}</TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell>{row.name}</TableCell>
+                  <TableCell className="text-right">
                     {row.points.length
                       ? formatBytes(row.receivedTotal, locale)
                       : "—"}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-right">
                     {row.points.length
                       ? formatBytes(row.sentTotal, locale)
                       : "—"}
@@ -378,21 +381,24 @@ export function TrafficPanel({
           </Table>
         )}
         {scope !== "host" && !!issues.length && (
-          <ul className="space-y-1 text-xs text-muted-foreground">
-            {issues.map((p) => (
-              <li
-                key={`${p.profile_id}-${"proxy_id" in p ? p.proxy_id : "server"}`}
+          <VStack as="ul" gap={1}>
+            {issues.map((profile) => (
+              <Text
+                as="span"
+                key={`${profile.profile_id}-${"proxy_id" in profile ? profile.proxy_id : "server"}`}
+                type="supporting"
+                display="block"
               >
                 {processes.find(
-                  (process) => process.profile_id === p.profile_id,
-                )?.profile_name ?? `#${p.profile_id}`}
-                {"name" in p ? ` / ${p.name}` : ""}：
-                {labels[p.state] ?? p.state}
-              </li>
+                  (process) => process.profile_id === profile.profile_id,
+                )?.profile_name ?? `#${profile.profile_id}`}
+                {"name" in profile ? ` / ${profile.name}` : ""}：
+                {labels[profile.state] ?? profile.state}
+              </Text>
             ))}
-          </ul>
+          </VStack>
         )}
-        <p className="text-xs leading-5 text-muted-foreground">
+        <Text type="supporting" display="block">
           {text(
             "每秒采样，5 秒刷新；汇总仅覆盖有效缓存区间，重启清空。三种统计口径不可相加。",
             "Sampled every second; refreshed every 5 seconds. Totals cover valid cached intervals and reset on restart. Do not add scopes together.",
@@ -406,8 +412,8 @@ export function TrafficPanel({
                 "TCP 短连接可能漏采，不用于精确计费。",
                 "Short TCP connections may be missed; not for billing.",
               )}
-        </p>
-      </CardContent>
+        </Text>
+      </VStack>
     </Card>
   );
 }

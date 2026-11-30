@@ -6,15 +6,13 @@ import { data } from "@/hooks/api";
 import { useI18n } from "@/i18n";
 import { AppIcon } from "@/components/icon/AppIcon";
 import { ActionButton, ErrorState } from "@/components/common/page";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
+import { Card } from "@astryxdesign/core/Card";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VStack } from "@astryxdesign/core/VStack";
+
 export default function Login() {
   const { t, text } = useI18n(),
     navigate = useNavigate(),
@@ -23,29 +21,33 @@ export default function Login() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>();
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center bg-muted/40 p-6">
-      <div className="w-full max-w-sm space-y-6">
-        <div className="flex items-center justify-center gap-2 text-sm font-semibold">
-          <span className="rounded-md bg-primary p-2 text-primary-foreground">
-            <AppIcon name="proxies" />
+    <div className="flex min-h-svh items-center justify-center p-6">
+      <VStack gap={4} width={380} className="max-w-full">
+        <HStack gap={2} align="center" justify="center">
+          <span
+            className="flex size-8 items-center justify-center rounded-lg"
+            style={{
+              backgroundColor: "var(--color-accent)",
+              color: "var(--color-on-accent)",
+            }}
+          >
+            <AppIcon name="proxies" size={18} />
           </span>
-          RustFRP
-        </div>
-        <Card>
-          <CardHeader className="text-center">
-            <CardTitle className="text-xl">
-              {text("登录控制台", "Welcome back")}
-            </CardTitle>
-            <CardDescription>
-              {text(
-                "使用 API Token 访问你的网络配置。",
-                "Enter your API token to manage your network.",
-              )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
+          <Text weight="semibold">RustFRP</Text>
+        </HStack>
+        <Card elevation="low">
+          <VStack gap={4}>
+            <VStack gap={1}>
+              <Heading level={2}>{text("登录控制台", "Welcome back")}</Heading>
+              <Text color="secondary">
+                {text(
+                  "使用 API Token 访问你的网络配置。",
+                  "Enter your API token to manage your network.",
+                )}
+              </Text>
+            </VStack>
+            <ErrorState error={error} />
             <form
-              className="space-y-5"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (busy || !token.trim()) return;
@@ -64,38 +66,40 @@ export default function Login() {
                 }
               }}
             >
-              <ErrorState error={error} />
-              <Field>
-                <FieldLabel htmlFor="token">{t("auth.tokenLabel")}</FieldLabel>
-                <Input
-                  id="token"
+              <VStack gap={4}>
+                <TextInput
+                  label={t("auth.tokenLabel")}
                   type="password"
                   autoComplete="current-password"
                   value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                  required
-                  disabled={busy}
-                />
-                <FieldDescription>
-                  {text(
+                  onChange={setToken}
+                  isRequired
+                  isDisabled={busy}
+                  description={text(
                     "请输入服务端配置的访问令牌。",
                     "Use the access token configured on your server.",
                   )}
-                </FieldDescription>
-              </Field>
-              <ActionButton className="w-full" type="submit" busy={busy}>
-                {t("auth.login")}
-              </ActionButton>
+                />
+                <ActionButton
+                  className="w-full"
+                  width="100%"
+                  variant="primary"
+                  type="submit"
+                  busy={busy}
+                >
+                  {t("auth.login")}
+                </ActionButton>
+              </VStack>
             </form>
-          </CardContent>
+          </VStack>
         </Card>
-        <p className="text-center text-xs text-muted-foreground">
+        <Text type="supporting" justify="center">
           {text(
             "集中管理连接，让服务触手可及。",
             "Your connections, all in one place.",
           )}
-        </p>
-      </div>
+        </Text>
+      </VStack>
     </div>
   );
 }

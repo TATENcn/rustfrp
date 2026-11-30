@@ -341,6 +341,32 @@ Iconify 插件。保留 Tailwind CSS 4、ofetch、ansi_up 和 Intl 格式化。
 
 用户明确要求使用成熟折线图库，新增 Recharts 3（由官方 shadcn Chart registry 安装）。图表随仪表盘路由懒加载。移除手绘指标图；UI 保持 React + shadcn/ui 单一组件体系，未引入第二套组件库。
 
+### WebUI Astryx 组件迁移（2026-11）
+
+用户要求 UI 改用 Meta 的 Astryx 组件库（0.7.17），布局参考 frpc-desktop。当前依赖以
+`plugins/webui/package.json` 与 `bun.lock` 为准：
+
+- 运行期新增 `@astryxdesign/core`、`@astryxdesign/theme-neutral`（图标注册表与
+  Figtree 字体基座）及 peer `@stylexjs/stylex`。Astryx 以预编译 CSS/JS 发布，
+  Vite 无需 babel/StyleX 构建插件；应用代码不写 `stylex.create()`。
+- 开发期新增 `@astryxdesign/cli`，用于 `component`/`docs` 查询与 `theme build`；
+  主题产物 `src/styles/theme.css`、`src/styles/rustfrp.js` 提交入库，
+  `bun run check:theme` 校验产物与 `src/styles/theme.ts` 一致。
+- 移除 shadcn/ui 源码目录 `src/components/ui` 及 `radix-ui`、`sonner`、
+  `class-variance-authority`、`clsx`、`tailwind-merge`、`tw-animate-css`。
+  组件替换：`Button`/`IconButton`、`TextInput`/`NumberInput`/`TextArea`、
+  `Selector`、`TabList`、`Table`、`Dialog`/`AlertDialog`、`Badge`、
+  `useToast`、`Card`/`Section`。
+- 保留 Tailwind CSS 4，仅作布局工具类；颜色使用 Astryx token 桥
+  （`text-secondary`、`bg-surface`、`border-border`），不再保留 shadcn 语义变量。
+  级联层顺序由 `src/styles/layers.css` 首先导入声明。
+- 图表继续使用 Recharts 3，但去掉 shadcn Chart 封装，直接按 Astryx token 绘制。
+- Astryx 内置文案通过 `InternationalizationProvider` 跟随 WebUI 语言（zh-CN/en），
+  与现有 typed message map 并存。
+
+构建使用 `@vitejs/plugin-react`、React 类型包及 TSX 检查；Playwright 仅用于开发回归测试。
+新增依赖不进入 Rust 核心层，也不改变后端网络、FRP 语义或持久化模型。
+
 ### Linux 流量采集（2026-10）
 
 守护进程增加仅 Linux 目标的 `libc` 直接依赖（锁文件已有该版本），用于只读 TCP SOCK_DIAG 查询。无需 eBPF 工具、额外后台进程或新的核心层依赖。

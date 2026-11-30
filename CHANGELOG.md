@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
+### Changed
+
+- The management console now runs on Meta's Astryx component library
+  (`@astryxdesign/core` 0.7.17) instead of the in-repo shadcn/ui layer. Every
+  page was rebuilt on Astryx primitives — `Button`/`IconButton`,
+  `TextInput`/`NumberInput`, `Selector`, `TabList`, `Table`,
+  `Dialog`/`AlertDialog`, `Badge`, `useToast`, `Card`/`Section` — and the
+  shadcn sources plus the Radix, Sonner, class-variance-authority, clsx and
+  tailwind-merge dependencies are gone.
+- The shell follows the frpc-desktop layout: an elevated `AppShell` with a
+  `SideNav` carrying the brand, grouped navigation, live CPU/memory/version
+  readouts, and theme/language/logout actions. Narrow viewports fall back to
+  the built-in drawer navigation. Pages share one header pattern (title,
+  description, primary action) and tables scroll horizontally on phones
+  instead of squeezing their columns.
+- The design system uses Astryx neutral surfaces with a violet accent that is
+  compiled to CSS at build time (`bun run theme`), so the UI no longer injects
+  theme styles at runtime. Light, dark and system modes persist as before.
+- Tailwind CSS 4 is kept for layout utilities only; colors come from Astryx
+  tokens. Charts stay on Recharts but are drawn directly from those tokens,
+  with a custom tooltip and legend.
+- Astryx's built-in strings follow the console's Chinese/English switch
+  through `InternationalizationProvider`, alongside the existing typed message
+  map.
+
 ## [0.6.0] - 2026-11-21
 
 ### Added

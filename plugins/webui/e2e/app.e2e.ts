@@ -268,8 +268,8 @@ test("profile form saves typed fields and edit keeps undisplayed fields", async 
   await page.goto("/#/profiles");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Server Address").fill("new.example.com");
-  await dialog.getByLabel("Server Port").fill("7443");
+  await dialog.getByLabel(/^Server Address/).fill("new.example.com");
+  await dialog.getByLabel(/^Server Port/).fill("7443");
   await page.screenshot({
     path: "test-results/redesign-editor.png",
     fullPage: true,
@@ -295,7 +295,7 @@ test("proxy HTTP form serializes lists and deletion requires confirmation", asyn
   await dialog.getByLabel(/^Name/).fill("Public web");
   await dialog.getByRole("combobox", { name: "Type", exact: true }).click();
   await page.getByRole("option", { name: "HTTP", exact: true }).click();
-  await dialog.getByLabel("Local Port").fill("8081");
+  await dialog.getByLabel(/^Local Port/).fill("8081");
   await dialog
     .getByLabel("custom domains", { exact: true })
     .fill("one.example.com, two.example.com");
@@ -391,7 +391,7 @@ test("logs support stream filters, ANSI colors and escaped HTML", async ({
   );
   expect(await page.evaluate(() => "pwned" in window)).toBe(false);
   await page.getByRole("tab", { name: "stderr", exact: false }).click();
-  await page.getByRole("textbox", { name: "Search" }).fill("ready");
+  await page.getByRole("searchbox", { name: "Search" }).fill("ready");
   await expect(page.locator(".log-console")).not.toContainText("ERROR test");
   await expect(page.locator(".log-console")).toContainText("INFO ready");
   expect(writes).toHaveLength(0);
@@ -401,7 +401,7 @@ test("downloads page lists releases and deletes an installed version", async ({
 }) => {
   const { writes } = await fixture(page);
   await page.goto("/#/downloads");
-  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.getByRole("radio", { name: "List", exact: true }).click();
   await page
     .getByRole("row")
     .filter({ hasText: "0.69.0" })
@@ -443,8 +443,8 @@ test("theme, language, sidebar and responsive navigation remain available", asyn
   await fixture(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Dark", exact: true }).click();
-  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page
     .getByRole("button", { name: "Change language", exact: true })
     .click();
@@ -484,9 +484,10 @@ test("API failures show a retry state without hiding previous data", async ({
     }),
   );
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Database unavailable", {
-    timeout: 10000,
-  });
+  await expect(page.getByRole("alert").first()).toContainText(
+    "Database unavailable",
+    { timeout: 10000 },
+  );
   await expect(
     page
       .getByRole("complementary", { name: "Processes", exact: true })
@@ -527,7 +528,7 @@ test("batch ports create typed proxy records and reject name conflicts", async (
   // Scope by content, not position: the successful first batch leaves its own
   // toast in the stack, and toast order depends on which one expires first.
   await expect(
-    page.locator("[data-sonner-toast]").filter({ hasText: "9000" }),
+    page.getByText(/Proxy names already exist/).first(),
   ).toBeVisible();
   expect(
     writes.filter((w) => w.path === "proxies" && w.method === "POST"),
@@ -551,14 +552,14 @@ test("resource filters and pagination work together", async ({ page }) => {
   await expect(
     page.getByRole("cell", { name: "Service 11", exact: true }),
   ).toBeVisible();
-  await page.getByRole("textbox", { name: "Search" }).fill("Service 23");
+  await page.getByRole("searchbox", { name: "Search" }).fill("Service 23");
   await expect(page.getByRole("row")).toHaveCount(2);
   await expect(
     page.getByRole("cell", { name: "Service 23", exact: true }),
   ).toBeVisible();
   await page.getByRole("combobox", { name: "Filter protocol" }).click();
   await page.getByRole("option", { name: "TCP", exact: true }).click();
-  await expect(page.getByText("No records found")).toBeVisible();
+  await expect(page.getByText("No records found").first()).toBeVisible();
   await page.getByRole("button", { name: "Reset", exact: true }).click();
   await expect(page.getByRole("row")).toHaveCount(11);
 });
@@ -612,7 +613,7 @@ test("Recharts renders real samples, tooltips and memory mode", async ({
     .hover({ position: { x: 180, y: 100 } });
   await expect(chart.locator(".recharts-tooltip-wrapper")).toBeVisible();
   await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText("%");
-  await page.getByRole("tab", { name: "Memory", exact: true }).click();
+  await page.getByRole("radio", { name: "Memory", exact: true }).click();
   await chart
     .locator(".recharts-wrapper")
     .hover({ position: { x: 220, y: 110 } });
@@ -622,7 +623,7 @@ test("Recharts renders real samples, tooltips and memory mode", async ({
     .getByRole("option", { name: "Last 15 minutes", exact: true })
     .click();
   await expect(chart.locator(".recharts-line-curve")).toHaveCount(2);
-  await page.getByRole("tab", { name: "CPU", exact: true }).click();
+  await page.getByRole("radio", { name: "CPU", exact: true }).click();
   await page.screenshot({
     path: "test-results/redesign-overview.png",
     fullPage: true,
@@ -836,10 +837,13 @@ test("installer submits accelerator channel and shows background task progress",
   await page
     .getByRole("option", { name: "GHFast · ghfast.top", exact: true })
     .click();
-  const card = page.locator("article").filter({ hasText: "v0.70.2" });
+  const card = page.locator(".astryx-card").filter({ hasText: "v0.70.2" });
   await card.getByRole("button", { name: "Download", exact: true }).click();
   await expect.poll(() => submitted?.channel).toBe("ghfast");
-  await expect(card.locator("progress")).toHaveAttribute("value", "50");
+  await expect(card.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "50",
+  );
   await expect(
     card.getByRole("button", { name: "Download", exact: true }),
   ).toHaveCount(0);
@@ -871,7 +875,7 @@ test("profile deletion targets the selected ID after sorting and filtering and c
   await expect(page.getByRole("row").filter({ hasText: "Another server" })).toHaveCount(0);
   await expect(page.getByRole("row").filter({ hasText: "Edge server" })).toHaveCount(1);
   expect(records.profiles.map(row => row.id)).toEqual([1]);
-  await page.getByRole("textbox").fill("Edge");
+  await page.getByRole("searchbox", { name: "Search" }).fill("Edge");
   await page.getByRole("row").filter({ hasText: "Edge server" })
     .getByRole("button", { name: "Delete", exact: true }).click();
   await expect(dialog).toContainText("Edge server");
@@ -892,7 +896,7 @@ test("failed profile deletion keeps the confirmation and record for retry", asyn
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page.getByText("Deletion refused", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Deletion refused/).first()).toBeVisible();
   await expect(dialog).toBeVisible();
   expect(records.profiles.map(row => row.id)).toEqual([1]);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();

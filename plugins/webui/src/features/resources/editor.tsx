@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useI18n } from "@/i18n";
 import { useProfiles } from "@/hooks/api";
 import {
@@ -8,22 +8,26 @@ import {
   type Field as FieldSchema,
 } from "@/lib/fields";
 import type { Entity, EntityKind } from "@/lib/entities";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import {
-  Field,
-  FieldLabel,
-  FieldDescription,
-  FieldSet,
-  FieldLegend,
-} from "@/components/ui/field";
-import { ActionButton, Choice, ErrorState } from "@/components/common/page";
+import { ActionButton } from "@/components/common/action-button";
+import { Choice, ErrorState } from "@/components/common/page";
+import { AppIcon } from "@/components/icon/AppIcon";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Heading } from "@astryxdesign/core/Heading";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { Section } from "@astryxdesign/core/Section";
+import { Switch } from "@astryxdesign/core/Switch";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VStack } from "@astryxdesign/core/VStack";
 import {
   CertificatePluginEditor,
   JsonTextArea,
   PluginTypeControl,
 } from "./certificate-plugin";
+
 const chinese: Record<string, string> = {
   name: "名称",
   server_addr: "服务器地址",
@@ -103,6 +107,7 @@ const chinese: Record<string, string> = {
   metadatas: "元数据（JSON）",
   plugin_config: "FRP 原生插件（JSON）",
 };
+
 export function ResourceEditor({
   kind,
   initial,
@@ -117,7 +122,6 @@ export function ResourceEditor({
   onCancel: () => void;
 }) {
   const { t, text } = useI18n(),
-    prefix = useId(),
     profiles = useProfiles();
   const [form, setForm] = useState<Record<string, unknown>>(() => {
     const value = { ...initial } as unknown as Record<string, unknown>;
@@ -139,22 +143,22 @@ export function ResourceEditor({
       : kind === "proxies"
         ? proxyFields
         : visitorFields;
-  const connectionKeys = new Set([
-    "name",
-    "server_addr",
-    "server_port",
-    "transport_protocol",
-    "proxy_type",
-    "local_ip",
-    "local_port",
-    "remote_port",
-    "visitor_type",
-    "server_name",
-    "server_user",
-    "bind_addr",
-    "bind_port",
-    "profile_id",
-  ]);
+  const connectionKeys: Record<string, true> = {
+    name: true,
+    server_addr: true,
+    server_port: true,
+    transport_protocol: true,
+    proxy_type: true,
+    local_ip: true,
+    local_port: true,
+    remote_port: true,
+    visitor_type: true,
+    server_name: true,
+    server_user: true,
+    bind_addr: true,
+    bind_port: true,
+    profile_id: true,
+  };
   const sections = [
     {
       title: text("基本信息", "Connection"),
@@ -162,7 +166,7 @@ export function ResourceEditor({
         "设置名称、连接地址与协议。",
         "Name, endpoint, and protocol for this connection.",
       ),
-      fields: fields.filter((f) => connectionKeys.has(f.key)),
+      fields: fields.filter((field) => field.key in connectionKeys),
     },
     {
       title: text("安全与选项", "Security & options"),
@@ -170,109 +174,100 @@ export function ResourceEditor({
         "配置认证、加密和运行参数。",
         "Authentication, encryption, and runtime options.",
       ),
-      fields: fields.filter((f) => !connectionKeys.has(f.key)),
+      fields: fields.filter((field) => !(field.key in connectionKeys)),
     },
   ];
-  const update = (key: string, v: unknown) =>
-    setForm((old) => ({ ...old, [key]: v }));
+  const update = (key: string, value: unknown) =>
+    setForm((old) => ({ ...old, [key]: value }));
+
   function control(field: FieldSchema) {
-    const id = `${prefix}-${field.key}`,
-      value = form[field.key],
-      label = text(chinese[field.key] ?? field.label, field.label);
-    const setValue = (v: unknown) => update(field.key, v);
+    const value = form[field.key];
+    const label = text(chinese[field.key] ?? field.label, field.label);
+    const setValue = (next: unknown) => update(field.key, next);
+    const visible = !field.when || field.when(form);
+    if (!visible) return null;
+    if (field.kind === "switch")
+      return (
+        <Switch
+          key={field.key}
+          label={label}
+          value={!!value}
+          isDisabled={busy}
+          onChange={setValue}
+        />
+      );
+    if (field.kind === "select")
+      return (
+        <SelectorField
+          key={field.key}
+          label={label}
+          required={field.required}
+          disabled={busy}
+          value={
+            field.key === "profile_id"
+              ? Number(value) || ""
+              : String(value ?? "")
+          }
+          options={
+            field.key === "profile_id"
+              ? (profiles.data ?? []).map((profile) => ({
+                  value: profile.id!,
+                  label: profile.name,
+                }))
+              : (field.options ?? []).map((option) => ({
+                  value: option,
+                  label: option.toUpperCase(),
+                }))
+          }
+          onChange={(next) =>
+            setValue(field.key === "profile_id" ? Number(next) : next)
+          }
+        />
+      );
+    if (field.kind === "number")
+      return (
+        <NumberInput
+          key={field.key}
+          label={label}
+          value={value == null || value === "" ? null : Number(value)}
+          min={field.min ?? null}
+          max={field.max ?? null}
+          isRequired={field.required}
+          isDisabled={busy}
+          hasClear
+          onChange={(next) => setValue(next)}
+        />
+      );
     return (
-      <Field
+      <TextInput
         key={field.key}
-        orientation={field.kind === "switch" ? "horizontal" : "vertical"}
-        className={
-          field.key === "tls_enable"
-            ? "p-4"
-            : field.kind === "switch" ? "rounded-lg border p-3" : ""
+        label={label}
+        type={field.kind === "password" ? "password" : "text"}
+        value={String(value ?? "")}
+        isRequired={field.required}
+        isDisabled={busy}
+        autoComplete={field.kind === "password" ? "new-password" : "off"}
+        placeholder={
+          field.kind === "list"
+            ? text("使用逗号分隔", "Comma-separated")
+            : field.key === "token" && initial.id
+              ? t("profile.tokenKeep")
+              : undefined
         }
-      >
-        <FieldLabel
-          htmlFor={id}
-          className={field.kind === "switch" ? "flex-1" : "capitalize"}
-        >
-          {label}
-          {field.required && <span className="text-muted-foreground"> *</span>}
-        </FieldLabel>
-        {field.kind === "switch" ? (
-          <Switch
-            id={id}
-            checked={!!value}
-            disabled={busy}
-            aria-controls={field.key === "tls_enable" && value ? `${prefix}-tls-options` : undefined}
-            onCheckedChange={setValue}
-          />
-        ) : field.kind === "select" ? (
-          <Choice
-            id={id}
-            label={label}
-            disabled={busy}
-            value={
-              field.key === "profile_id"
-                ? Number(value) || undefined
-                : String(value ?? "")
-            }
-            options={
-              field.key === "profile_id"
-                ? (profiles.data ?? []).map((p) => ({
-                    value: p.id!,
-                    label: p.name,
-                  }))
-                : (field.options ?? []).map((v) => ({
-                    value: v,
-                    label: v.toUpperCase(),
-                  }))
-            }
-            onChange={(v) => setValue(field.key === "profile_id" ? Number(v) : v)}
-          />
-        ) : (
-          <Input
-            id={id}
-            name={field.key}
-            type={
-              field.kind === "number"
-                ? "number"
-                : field.kind === "password"
-                  ? "password"
-                  : "text"
-            }
-            value={String(value ?? "")}
-            required={field.required}
-            min={field.min}
-            max={field.max}
-            autoComplete={field.kind === "password" ? "new-password" : "off"}
-            placeholder={
-              field.kind === "list"
-                ? text("使用逗号分隔", "Comma-separated")
-                : field.key === "token" && initial.id
-                  ? t("profile.tokenKeep")
-                  : undefined
-            }
-            onChange={(e) =>
-              setValue(
-                field.kind === "number"
-                  ? e.target.value === ""
-                    ? null
-                    : Number(e.target.value)
-                  : e.target.value,
-              )
-            }
-          />
-        )}
-        {field.key === "token" && initial.id && (
-          <FieldDescription>{t("profile.tokenKeep")}</FieldDescription>
-        )}
-      </Field>
+        description={
+          field.key === "token" && initial.id
+            ? t("profile.tokenKeep")
+            : undefined
+        }
+        onChange={setValue}
+      />
     );
   }
+
   return (
     <form
-      className="space-y-6"
-      onSubmit={(e) => {
-        e.preventDefault();
+      onSubmit={(event) => {
+        event.preventDefault();
         if (busy) return;
         const payload = { ...form };
         // Optional select fields emit "" for "not set"; the API models absence
@@ -297,110 +292,162 @@ export function ResourceEditor({
           if (typeof payload[key] === "string")
             payload[key] = (payload[key] as string)
               .split(",")
-              .map((s) => s.trim())
+              .map((value) => value.trim())
               .filter(Boolean);
         onSave(payload as unknown as Entity);
       }}
     >
-      {kind === "visitors" && (
-        <ErrorState
-          error={profiles.error}
-          retry={() => void profiles.refetch()}
-        />
-      )}
-      {sections.map((section) => (
-        <FieldSet
-          key={section.title}
-          disabled={busy}
-          className="gap-4 border-t pt-5"
-        >
-          <div>
-            <FieldLegend className="mb-1">{section.title}</FieldLegend>
-            <p className="text-xs text-muted-foreground">
-              {section.description}
-            </p>
-          </div>
-          <div className="grid items-start gap-x-5 gap-y-5 sm:grid-cols-2">
-            {section.fields
-              .filter(
-                (f) =>
-                  f.kind !== "switch" &&
-                  f.key !== "plugin_config" &&
-                  !f.key.startsWith("tls_") &&
-                  (!f.when || f.when(form)),
-              )
-              .map(control)}
-          </div>
-          {section.fields.some(
-            (f) => f.kind === "switch" && f.key !== "tls_enable" && (!f.when || f.when(form)),
-          ) && (
-            <div className="grid items-stretch gap-3 sm:grid-cols-2">
-              {section.fields
-                .filter((f) => f.kind === "switch" && f.key !== "tls_enable" && (!f.when || f.when(form)))
-                .map(control)}
-            </div>
-          )}
-          {section.fields.some((f) => f.key === "tls_enable") && (
-            <div className="overflow-hidden rounded-lg border">
-              {control(section.fields.find((f) => f.key === "tls_enable")!)}
-              {!!form.tls_enable && (
-                <div id={`${prefix}-tls-options`} className="grid items-start gap-5 border-t p-4 sm:grid-cols-2">
+      <VStack gap={6}>
+        {kind === "visitors" && (
+          <ErrorState
+            error={profiles.error}
+            retry={() => void profiles.refetch()}
+          />
+        )}
+        {sections.map((section) => (
+          <Section
+            key={section.title}
+            dividers={["top"]}
+            paddingInline={0}
+            paddingBlock={5}
+          >
+            <VStack gap={4}>
+              <VStack gap={1}>
+                <Heading level={3}>{section.title}</Heading>
+                <Text type="supporting">{section.description}</Text>
+              </VStack>
+              <Grid columns={{ minWidth: 260 }} gap={4}>
+                {section.fields
+                  .filter(
+                    (field) =>
+                      field.kind !== "switch" &&
+                      field.key !== "plugin_config" &&
+                      !field.key.startsWith("tls_"),
+                  )
+                  .map(control)}
+              </Grid>
+              {section.fields.some(
+                (field) =>
+                  field.kind === "switch" &&
+                  field.key !== "tls_enable",
+              ) && (
+                <Grid columns={{ minWidth: 220 }} gap={4}>
                   {section.fields
-                    .filter((f) => f.key.startsWith("tls_") && f.key !== "tls_enable" && (!f.when || f.when(form)))
+                    .filter(
+                      (field) =>
+                        field.kind === "switch" && field.key !== "tls_enable",
+                    )
                     .map(control)}
-                </div>
+                </Grid>
               )}
-            </div>
-          )}
-        </FieldSet>
-      ))}
-      {kind === "proxies" && (
-        <FieldSet disabled={busy} className="gap-4 border-t pt-5">
-          <div>
-            <FieldLegend className="mb-1">
-              {text("FRP 原生插件", "FRP client plugin")}
-            </FieldLegend>
-            <p className="text-xs text-muted-foreground">
-              {text(
-                "https 代理需要在插件里指定证书路径；其它插件的完整参数仍在下方 JSON 中编辑。",
-                "An https proxy names its certificate files in the plugin. Other plugin fields stay editable as JSON below.",
+              {section.fields.some((field) => field.key === "tls_enable") && (
+                <Card elevation="none">
+                  <VStack gap={4}>
+                    {control(
+                      section.fields.find(
+                        (field) => field.key === "tls_enable",
+                      )!,
+                    )}
+                    {!!form.tls_enable && (
+                      <Grid columns={{ minWidth: 260 }} gap={4}>
+                        {section.fields
+                          .filter(
+                            (field) =>
+                              field.key.startsWith("tls_") &&
+                              field.key !== "tls_enable",
+                          )
+                          .map(control)}
+                      </Grid>
+                    )}
+                  </VStack>
+                </Card>
               )}
-            </p>
-          </div>
-          <CertificatePluginEditor
-            value={form.plugin_config}
-            busy={busy}
-            onChange={(next) => update("plugin_config", next)}
-          />
-          <PluginTypeControl
-            value={form.plugin_config}
-            busy={busy}
-            onChange={(next) => update("plugin_config", next)}
-          />
-          <JsonTextArea
-            value={form.plugin_config}
-            busy={busy}
-            onChange={(next) => update("plugin_config", next)}
-          />
-        </FieldSet>
-      )}
-      <div className="sticky -bottom-6 -mx-6 flex justify-end gap-2 border-t bg-background px-6 py-4">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={onCancel}
+            </VStack>
+          </Section>
+        ))}
+        {kind === "proxies" && (
+          <Section dividers={["top"]} paddingInline={0} paddingBlock={5}>
+            <VStack gap={4}>
+              <VStack gap={1}>
+                <Heading level={3}>
+                  {text("FRP 原生插件", "FRP client plugin")}
+                </Heading>
+                <Text type="supporting">
+                  {text(
+                    "https 代理需要在插件里指定证书路径；其它插件的完整参数仍在下方 JSON 中编辑。",
+                    "An https proxy names its certificate files in the plugin. Other plugin fields stay editable as JSON below.",
+                  )}
+                </Text>
+              </VStack>
+              <CertificatePluginEditor
+                value={form.plugin_config}
+                busy={busy}
+                onChange={(next) => update("plugin_config", next)}
+              />
+              <PluginTypeControl
+                value={form.plugin_config}
+                busy={busy}
+                onChange={(next) => update("plugin_config", next)}
+              />
+              <JsonTextArea
+                value={form.plugin_config}
+                busy={busy}
+                onChange={(next) => update("plugin_config", next)}
+              />
+            </VStack>
+          </Section>
+        )}
+        <HStack
+          justify="end"
+          gap={2}
+          className="border-t border-border pt-4"
         >
-          {t("common.cancel")}
-        </Button>
-        <ActionButton
-          type="submit"
-          busy={busy}
-          disabled={kind === "visitors" && !form.profile_id}
-        >
-          {t("common.save")}
-        </ActionButton>
-      </div>
+          <Button
+            type="button"
+            variant="secondary"
+            label={t("common.cancel")}
+            isDisabled={busy}
+            onClick={onCancel}
+          />
+          <ActionButton
+            type="submit"
+            variant="primary"
+            busy={busy}
+            disabled={kind === "visitors" && !form.profile_id}
+            icon={<AppIcon name="check" />}
+          >
+            {t("common.save")}
+          </ActionButton>
+        </HStack>
+      </VStack>
     </form>
+  );
+}
+
+function SelectorField({
+  label,
+  value,
+  options,
+  onChange,
+  required,
+  disabled,
+}: {
+  label: string;
+  value: string | number;
+  options: { value: string | number; label: string }[];
+  onChange: (value: string) => void;
+  required?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <Choice
+      label={label}
+      value={value}
+      options={options}
+      onChange={onChange}
+      disabled={disabled}
+      placeholder={label}
+      required={required}
+    />
   );
 }
