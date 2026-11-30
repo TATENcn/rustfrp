@@ -14,27 +14,33 @@ import { command, data, useAction } from "@/hooks/api";
 import { useI18n } from "@/i18n";
 import { formatBytes, formatNumber } from "@/i18n/format";
 import { AppIcon } from "@/components/icon/AppIcon";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/common/action-button";
 import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogCancel,
-} from "@/components/ui/alert-dialog";
-import {
-  ActionButton,
   Choice,
   EmptyState,
   ErrorState,
+  Page,
   PageLoading,
 } from "@/components/common/page";
 import { DataTable } from "@/components/common/data-table";
 import { DeleteDialog } from "@/components/common/dialogs";
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Heading } from "@astryxdesign/core/Heading";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Link } from "@astryxdesign/core/Link";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@astryxdesign/core/SegmentedControl";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VStack } from "@astryxdesign/core/VStack";
 
 /** Channel identifiers accepted by the daemon's installer. */
 const CHANNELS = ["official", "ghfast", "gh-proxy", "custom"] as const;
@@ -65,6 +71,8 @@ const STAGE_LABELS: Record<string, [string, string]> = {
   completed: ["安装完成", "Installation complete"],
 };
 
+type I18nText = (zh: string, en: string) => string;
+
 function sourceLabel(source: string | null | undefined, text: I18nText) {
   if (!source) return text("来源未记录", "Source not recorded");
   if (source.startsWith("https://ghfast.top/")) return "GHFast";
@@ -72,8 +80,6 @@ function sourceLabel(source: string | null | undefined, text: I18nText) {
   if (source.startsWith("https://github.com/")) return "GitHub";
   return text("自定义镜像", "Custom mirror");
 }
-
-type I18nText = (zh: string, en: string) => string;
 
 /** Progress, retry, or the installed-version controls for one release. */
 function InstallControls({
@@ -100,65 +106,71 @@ function InstallControls({
         )
       : undefined;
     return (
-      <div className="w-full space-y-1.5">
-        <progress
-          aria-label={text("下载进度", "Download progress")}
-          className="h-1.5 w-full accent-primary"
-          max={100}
-          value={task.stage === "downloading" ? percent : undefined}
+      <VStack gap={1} className="w-full">
+        <ProgressBar
+          label={text("下载进度", "Download progress")}
+          isLabelHidden
+          value={task.stage === "downloading" ? (percent ?? 0) : 0}
+          isIndeterminate={task.stage !== "downloading" || percent === undefined}
         />
-        <p className="text-xs text-muted-foreground">
+        <Text type="supporting">
           {task.stage === "downloading"
             ? `${formatBytes(task.downloaded_bytes, locale)}${
                 task.total_bytes
                   ? ` / ${formatBytes(task.total_bytes, locale)} · ${percent}%`
                   : ""
               }`
-            : (STAGE_LABELS[task.stage]?.[locale === "zh" ? 0 : 1] ?? task.stage)}
-        </p>
-      </div>
+            : (STAGE_LABELS[task.stage]?.[locale === "zh" ? 0 : 1] ??
+              task.stage)}
+        </Text>
+      </VStack>
     );
   }
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <VStack gap={1} className="w-full">
       {task?.status === "failed" && (
-        <p className="w-full break-words text-xs text-destructive">
+        <Text type="supporting" color="primary">
           {task.error}
-        </p>
+        </Text>
       )}
       {record ? (
-        <>
+        <HStack gap={1} wrap="wrap">
           {!record.active && (
             <Button
               variant="ghost"
               size="sm"
-              disabled={busy || !record.integrity_ok}
+              label={text("设为默认", "Set as default")}
+              isDisabled={busy || !record.integrity_ok}
               onClick={onActivate}
-            >
-              {text("设为默认", "Set as default")}
-            </Button>
+            />
           )}
           {!record.active && (
             <Button
               variant="ghost"
               size="sm"
-              disabled={busy || record.in_use}
+              label={t("common.delete")}
+              icon={<AppIcon name="trash" />}
+              isDisabled={busy || record.in_use}
               onClick={onDelete}
-            >
-              <AppIcon name="trash" />
-              {t("common.delete")}
-            </Button>
+            />
           )}
-        </>
+        </HStack>
       ) : (
-        <ActionButton variant="outline" size="sm" busy={busy} onClick={onInstall}>
-          <AppIcon name="download" />
-          {task?.status === "failed"
-            ? text("重试", "Retry")
-            : text("下载", "Download")}
-        </ActionButton>
+        <HStack gap={1}>
+          <ActionButton
+            variant="secondary"
+            size="sm"
+            busy={busy}
+            icon={<AppIcon name="download" />}
+            onClick={onInstall}
+          >
+            {task?.status === "failed"
+              ? text("重试", "Retry")
+              : text("下载", "Download")}
+          </ActionButton>
+        </HStack>
       )}
-    </div>
+    </VStack>
   );
 }
 
@@ -172,28 +184,23 @@ type ReleaseRow = {
 function VersionBadges({ row }: { row: ReleaseRow }) {
   const { text } = useI18n();
   return (
-    <>
+    <HStack gap={1} wrap="wrap">
       {row.record?.active && (
-        <Badge variant="secondary" className="px-1.5 text-[11px]">
-          {text("系统默认", "System default")}
-        </Badge>
+        <Badge variant="info" label={text("系统默认", "System default")} />
       )}
       {row.record?.in_use && (
-        <Badge variant="outline" className="px-1.5 text-[11px]">
-          {text("使用中", "In use")}
-        </Badge>
+        <Badge variant="neutral" label={text("使用中", "In use")} />
       )}
       {row.record && !row.record.integrity_ok && (
-        <Badge variant="destructive" className="px-1.5 text-[11px]">
-          {text("校验失败", "Integrity failed")}
-        </Badge>
+        <Badge variant="error" label={text("校验失败", "Integrity failed")} />
       )}
       {!row.release && (
-        <Badge variant="outline" className="px-1.5 text-[11px]">
-          {text("不在发布列表", "Not in release list")}
-        </Badge>
+        <Badge
+          variant="neutral"
+          label={text("不在发布列表", "Not in release list")}
+        />
       )}
-    </>
+    </HStack>
   );
 }
 
@@ -228,11 +235,10 @@ function ReleaseMeta({ row }: { row: ReleaseRow }) {
     );
   }
   if (!parts.length) return null;
-  const summary = parts.join(" · ");
   return (
-    <p className="truncate text-xs text-muted-foreground" title={summary}>
-      {summary}
-    </p>
+    <Text type="supporting" maxLines={1}>
+      {parts.join(" · ")}
+    </Text>
   );
 }
 
@@ -241,7 +247,7 @@ export default function Downloads() {
   const client = useQueryClient();
   const [channel, setChannel] = useState<DownloadChannel>("official");
   const [custom, setCustom] = useState("");
-  const [view, setView] = useState<"cards" | "list">("cards");
+  const [view, setView] = useState("cards");
   const [deleting, setDeleting] = useState<InstalledFrpVersion | null>(null);
   const [activating, setActivating] = useState<string | null>(null);
 
@@ -259,13 +265,14 @@ export default function Downloads() {
     queryKey: ["frp-installations"],
     queryFn: () => data(getInstallations()),
     retry: false,
-    refetchInterval: (q) =>
-      q.state.data?.some((task) => task.status === "running") ? 1000 : false,
+    refetchInterval: (query) =>
+      query.state.data?.some((task) => task.status === "running") ? 1000 : false,
   });
 
   // A finished download only becomes an installed version once the registry is
   // re-read, so revalidate when the task list stops reporting running work.
-  const running = tasks.data?.some((task) => task.status === "running") ?? false;
+  const running =
+    tasks.data?.some((task) => task.status === "running") ?? false;
   useEffect(() => {
     if (!running && tasks.data?.length) {
       void client.invalidateQueries({ queryKey: ["frp-versions"] });
@@ -331,7 +338,7 @@ export default function Downloads() {
   );
   const busy = install.isPending || activate.isPending || remove.isPending;
   const installingVersion = install.isPending ? install.variables : undefined;
-  const rows = [
+  const rows: ReleaseRow[] = [
     ...available.map((release) => ({
       version: release.version,
       release,
@@ -369,16 +376,28 @@ export default function Downloads() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold tracking-tight">
-          {text("版本下载", "FRP downloads")}
-        </h1>
+    <Page
+      title={text("版本下载", "FRP downloads")}
+      description={text(
+        "从官方或加速渠道安装 frp，并切换系统默认版本。",
+        "Install frp from official or mirror channels and choose the system default.",
+      )}
+      actions={
+        <IconButton
+          label={t("common.refresh")}
+          icon={<AppIcon name="refresh" />}
+          variant="secondary"
+          isLoading={releases.isFetching}
+          onClick={() => void releases.refetch()}
+        />
+      }
+    >
+      <HStack gap={3} wrap="wrap" align="end">
         <Choice
           label={text("下载渠道", "Download channel")}
           value={channel}
           onChange={(value) => setChannel(value as DownloadChannel)}
-          className="h-8 w-52"
+          width={224}
           options={CHANNELS.map((value) => ({
             value,
             label:
@@ -392,56 +411,35 @@ export default function Downloads() {
           }))}
         />
         {channel === "custom" && (
-          <Input
-            aria-label={text("Release 下载根地址", "Release download base")}
-            className="h-8 min-w-64 flex-1"
+          <TextInput
+            label={text("Release 下载根地址", "Release download base")}
+            isLabelHidden
+            width={420}
             value={custom}
-            onChange={(event) => setCustom(event.target.value)}
+            onChange={setCustom}
             placeholder="https://your-proxy/https://github.com/fatedier/frp/releases/download"
           />
         )}
-        <div className="ml-auto flex items-center gap-2">
-          <div
-            className="flex items-center gap-1 rounded-lg border p-0.5"
-            role="group"
-            aria-label={text("显示方式", "Layout")}
+        <div className="ml-auto">
+          <SegmentedControl
+            label={text("显示方式", "Layout")}
+            value={view}
+            onChange={setView}
+            size="sm"
           >
-            {(["cards", "list"] as const).map((mode) => (
-              <Button
-                key={mode}
-                size="sm"
-                className="h-7"
-                variant={view === mode ? "secondary" : "ghost"}
-                aria-pressed={view === mode}
-                onClick={() => setView(mode)}
-              >
-                {mode === "cards" ? text("卡片", "Cards") : text("列表", "List")}
-              </Button>
-            ))}
-          </div>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label={t("common.refresh")}
-            title={t("common.refresh")}
-            disabled={releases.isFetching}
-            onClick={() => void releases.refetch()}
-          >
-            <AppIcon
-              name="refresh"
-              className={releases.isFetching ? "animate-spin" : ""}
-            />
-          </Button>
+            <SegmentedControlItem value="cards" label={text("卡片", "Cards")} />
+            <SegmentedControlItem value="list" label={text("列表", "List")} />
+          </SegmentedControl>
         </div>
-      </div>
+      </HStack>
 
       {channel !== "official" && (
-        <p className="text-xs text-muted-foreground">
+        <Text type="supporting">
           {text(
             "加速渠道为第三方服务。校验信息始终来自 GitHub 官方，无法获取或校验失败时不会安装。",
             "Accelerators are third-party services. Checksums always come from official GitHub sources; installation stops when verification fails.",
           )}
-        </p>
+        </Text>
       )}
 
       <ErrorState
@@ -455,12 +453,12 @@ export default function Downloads() {
         retry={() => void versions.refetch()}
       />
       {releases.error && (
-        <p className="text-sm text-muted-foreground">
+        <Text color="secondary">
           {text(
             "发布列表暂不可用，已安装版本仍可管理。",
             "The release list is unavailable; installed versions can still be managed.",
           )}
-        </p>
+        </Text>
       )}
 
       {releases.isPending && versions.isPending ? (
@@ -475,41 +473,32 @@ export default function Downloads() {
           )}
         />
       ) : view === "cards" ? (
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <Grid columns={{ minWidth: 320 }} gap={3}>
           {rows.map((row) => {
             const link = links.get(row.version);
             return (
-              <article
-                key={row.version}
-                className={`flex flex-col gap-1.5 rounded-lg border px-3 py-2 ${
-                  row.release ? "border-l-2 border-l-primary" : "border-dashed"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <h2 className="font-mono text-sm font-semibold">
-                      v{row.version}
-                    </h2>
-                    <VersionBadges row={row} />
-                  </div>
-                  {controls(row)}
-                </div>
-                <ReleaseMeta row={row} />
-                {link && (
-                  <a
-                    href={link}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={link}
-                    className="truncate font-mono text-xs text-primary underline-offset-2 hover:underline"
-                  >
-                    {link}
-                  </a>
-                )}
-              </article>
+              <Card key={row.version}>
+                <VStack gap={2}>
+                  <HStack justify="between" align="start" gap={2} wrap="wrap">
+                    <VStack gap={1}>
+                      <Heading level={2}>
+                        <span className="font-mono">v{row.version}</span>
+                      </Heading>
+                      <VersionBadges row={row} />
+                    </VStack>
+                    {controls(row)}
+                  </HStack>
+                  <ReleaseMeta row={row} />
+                  {link && (
+                    <Link href={link} isExternalLink type="supporting">
+                      <span className="font-mono">{link}</span>
+                    </Link>
+                  )}
+                </VStack>
+              </Card>
             );
           })}
-        </div>
+        </Grid>
       ) : (
         <DataTable
           dense
@@ -521,10 +510,10 @@ export default function Downloads() {
               title: text("版本", "Version"),
               sort: (row) => row.version,
               cell: (row) => (
-                <span className="flex items-center gap-1.5">
+                <HStack gap={2} wrap="wrap" align="center">
                   <span className="font-mono font-medium">v{row.version}</span>
                   <VersionBadges row={row} />
-                </span>
+                </HStack>
               ),
             },
             {
@@ -540,6 +529,7 @@ export default function Downloads() {
               key: "downloads",
               title: text("下载数", "Downloads"),
               sort: (row) => row.release?.download_count ?? 0,
+              align: "end",
               cell: (row) =>
                 row.release?.download_count == null
                   ? "—"
@@ -562,15 +552,11 @@ export default function Downloads() {
               cell: (row) => {
                 const link = links.get(row.version);
                 return link ? (
-                  <a
-                    href={link}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={link}
-                    className="block max-w-80 truncate font-mono text-xs text-primary underline-offset-2 hover:underline"
-                  >
-                    {link}
-                  </a>
+                  <Link href={link} isExternalLink type="supporting">
+                    <span className="block max-w-80 truncate font-mono">
+                      {link}
+                    </span>
+                  </Link>
                 ) : (
                   "—"
                 );
@@ -579,10 +565,8 @@ export default function Downloads() {
             {
               key: "actions",
               title: t("common.actions"),
-              className: "text-right",
-              cell: (row) => (
-                <div className="flex justify-end">{controls(row)}</div>
-              ),
+              align: "end",
+              cell: (row) => <div className="flex justify-end">{controls(row)}</div>,
             },
           ]}
         />
@@ -599,36 +583,24 @@ export default function Downloads() {
         onConfirm={() => deleting && remove.mutate(deleting.version)}
       />
       <AlertDialog
-        open={!!activating}
+        isOpen={!!activating}
         onOpenChange={(value) => {
           if (!value && !activate.isPending) setActivating(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {text("切换系统默认版本", "Change system default")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {text(
-                `设为 ${activating} 后，跟随默认版本的运行实例将重启，相关代理连接会短暂中断。固定版本的服务器不受影响。`,
-                `Setting ${activating} restarts servers that follow the default, briefly interrupting their proxies. Pinned servers are unaffected.`,
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={activate.isPending}>
-              {t("common.cancel")}
-            </AlertDialogCancel>
-            <ActionButton
-              busy={activate.isPending}
-              onClick={() => activating && activate.mutate(activating)}
-            >
-              {text("切换并重启相关实例", "Change and restart affected servers")}
-            </ActionButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+        title={text("切换系统默认版本", "Change system default")}
+        description={text(
+          `设为 ${activating} 后，跟随默认版本的运行实例将重启，相关代理连接会短暂中断。固定版本的服务器不受影响。`,
+          `Setting ${activating} restarts servers that follow the default, briefly interrupting their proxies. Pinned servers are unaffected.`,
+        )}
+        actionLabel={text(
+          "切换并重启相关实例",
+          "Change and restart affected servers",
+        )}
+        cancelLabel={t("common.cancel")}
+        actionVariant="primary"
+        isActionLoading={activate.isPending}
+        onAction={() => activating && activate.mutate(activating)}
+      />
+    </Page>
   );
 }

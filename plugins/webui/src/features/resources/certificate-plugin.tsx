@@ -4,14 +4,14 @@ import { listCertificates, type Certificate } from "@/api/certificates";
 import { getStatus } from "@/api/system";
 import { data } from "@/hooks/api";
 import { useI18n } from "@/i18n";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Field,
-  FieldDescription,
-  FieldLabel,
-} from "@/components/ui/field";
-import { Choice } from "@/components/common/page";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Text } from "@astryxdesign/core/Text";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VStack } from "@astryxdesign/core/VStack";
+import { Heading } from "@astryxdesign/core/Heading";
 
 /**
  * Structured editor for an https proxy's `plugin_config`.
@@ -34,7 +34,6 @@ export function CertificatePluginEditor({
   onChange: (next: unknown) => void;
 }) {
   const { text } = useI18n();
-  const prefix = useId();
 
   const certificates = useQuery({
     queryKey: ["certificates"],
@@ -87,34 +86,35 @@ export function CertificatePluginEditor({
   };
 
   return (
-    <div className="space-y-4 rounded-lg border p-4">
-      <div className="space-y-1">
-        <h4 className="text-sm font-semibold">
-          {type === "tls2raw"
-            ? text("证书（tls2raw）", "Certificate (tls2raw)")
-            : text("证书（https2http）", "Certificate (https2http)")}
-        </h4>
-        <p className="text-xs text-muted-foreground">
-          {text(
-            "frps 只按 SNI 转发，TLS 在 frpc 侧终止；这里指定 frpc 读取的证书文件。导入证书后到「证书」页绑定即可自动填写。",
-            "frps only routes by SNI and TLS terminates at frpc, so these are the files frpc reads. Import a certificate and bind it on the Certificates page to fill them in.",
-          )}
-        </p>
-      </div>
+    <Card elevation="none">
+      <VStack gap={4}>
+        <VStack gap={1}>
+          <Heading level={4}>
+            {type === "tls2raw"
+              ? text("证书（tls2raw）", "Certificate (tls2raw)")
+              : text("证书（https2http）", "Certificate (https2http)")}
+          </Heading>
+          <Text type="supporting">
+            {text(
+              "frps 只按 SNI 转发，TLS 在 frpc 侧终止；这里指定 frpc 读取的证书文件。导入证书后到「证书」页绑定即可自动填写。",
+              "frps only routes by SNI and TLS terminates at frpc, so these are the files frpc reads. Import a certificate and bind it on the Certificates page to fill them in.",
+            )}
+          </Text>
+        </VStack>
 
-      <Field>
-        <FieldLabel htmlFor={`${prefix}-cert`}>
-          {text("已导入的证书", "Imported certificate")}
-        </FieldLabel>
-        <Choice
-          id={`${prefix}-cert`}
-          label={text("选择证书", "Pick a certificate")}
-          disabled={busy}
+        <Selector
+          label={text("已导入的证书", "Imported certificate")}
+          placeholder={text("选择证书", "Pick a certificate")}
+          isDisabled={busy}
           value={selected ? String(selected.id) : ""}
           options={(certificates.data ?? []).map((certificate) => ({
             value: String(certificate.id),
             label: `${certificate.primary_domain} · ${certificate.days_remaining}d`,
           }))}
+          description={text(
+            "选择后填入默认路径；实际生效需要先在证书页完成绑定。",
+            "Selecting fills in the default paths. Making it live still requires a binding on the Certificates page.",
+          )}
           onChange={(id) => {
             const certificate = (certificates.data ?? []).find(
               (candidate) => String(candidate.id) === id,
@@ -122,73 +122,55 @@ export function CertificatePluginEditor({
             if (certificate) selectCertificate(certificate);
           }}
         />
-        <FieldDescription>
-          {text(
-            "选择后填入默认路径；实际生效需要先在证书页完成绑定。",
-            "Selecting fills in the default paths. Making it live still requires a binding on the Certificates page.",
-          )}
-        </FieldDescription>
-      </Field>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field>
-          <FieldLabel htmlFor={`${prefix}-crt`}>crtPath</FieldLabel>
-          <Input
-            id={`${prefix}-crt`}
-            disabled={busy}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextInput
+            label="crtPath"
+            isDisabled={busy}
             value={crtPath}
             placeholder={`${configDir}/certs/example.com/fullchain.pem`}
-            onChange={(event) => patch({ crtPath: event.target.value })}
+            onChange={(next) => patch({ crtPath: next })}
           />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor={`${prefix}-key`}>keyPath</FieldLabel>
-          <Input
-            id={`${prefix}-key`}
-            disabled={busy}
+          <TextInput
+            label="keyPath"
+            isDisabled={busy}
             value={keyPath}
             placeholder={`${configDir}/certs/example.com/privkey.pem`}
-            onChange={(event) => patch({ keyPath: event.target.value })}
+            onChange={(next) => patch({ keyPath: next })}
           />
-        </Field>
-      </div>
+        </div>
 
-      <Field>
-        <FieldLabel htmlFor={`${prefix}-local`}>localAddr</FieldLabel>
-        <Input
-          id={`${prefix}-local`}
-          disabled={busy}
+        <TextInput
+          label="localAddr"
+          isDisabled={busy}
           value={localAddr}
           placeholder="127.0.0.1:8080"
-          onChange={(event) => patch({ localAddr: event.target.value })}
+          description={
+            type === "tls2raw"
+              ? text(
+                  "tls2raw 以明文 TCP 回源（如 DNS、MySQL、SMTP），TLS 只在 frpc 侧终止。",
+                  "tls2raw forwards plain TCP to the backend (DNS, MySQL, SMTP); TLS terminates only at frpc.",
+                )
+              : text(
+                  "也可以填 https2https，让 frpc 以 TLS 回源。",
+                  "Use https2https to have frpc speak TLS to the local service.",
+                )
+          }
+          onChange={(next) => patch({ localAddr: next })}
         />
-        <FieldDescription>
-          {type === "tls2raw"
-            ? text(
-                "tls2raw 以明文 TCP 回源（如 DNS、MySQL、SMTP），TLS 只在 frpc 侧终止。",
-                "tls2raw forwards plain TCP to the backend (DNS, MySQL, SMTP); TLS terminates only at frpc.",
-              )
-            : text(
-                "也可以填 https2https，让 frpc 以 TLS 回源。",
-                "Use https2https to have frpc speak TLS to the local service.",
-              )}
-        </FieldDescription>
-      </Field>
 
-      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
-          variant="outline"
+          variant="secondary"
           size="sm"
-          disabled={busy}
+          label={text("重置为 https2http", "Reset to https2http")}
+          isDisabled={busy}
           onClick={() =>
             onChange({ type: "https2http", localAddr: "127.0.0.1:80" })
           }
-        >
-          {text("重置为 https2http", "Reset to https2http")}
-        </Button>
-      </div>
-    </div>
+        />
+      </VStack>
+    </Card>
   );
 }
 
@@ -204,53 +186,46 @@ export function PluginTypeControl({
   onChange: (next: unknown) => void;
 }) {
   const { text } = useI18n();
-  const prefix = useId();
+  const id = useId();
   const object = (typeof value === "object" && value !== null
     ? value
     : {}) as Record<string, unknown>;
   const type = String(object.type ?? "");
 
   return (
-    <Field>
-      <FieldLabel htmlFor={`${prefix}-type`}>
-        {text("插件类型", "Plugin type")}
-      </FieldLabel>
-      <Choice
-        id={`${prefix}-type`}
-        label={text("插件类型", "Plugin type")}
-        disabled={busy}
-        value={type}
-        options={[
-          { label: text("无插件", "No plugin"), value: "" },
-          { label: "https2http", value: "https2http" },
-          { label: "https2https", value: "https2https" },
-          { label: "tls2raw", value: "tls2raw" },
-          { label: "http2https", value: "http2https" },
-          { label: "http2http", value: "http2http" },
-          { label: "socks5", value: "socks5" },
-          { label: "static_file", value: "static_file" },
-        ]}
-        onChange={(next) =>
-          onChange(
-            next === ""
-              ? null
-              : {
-                  ...object,
-                  type: next,
-                  localAddr:
-                    object.localAddr ??
-                    (next === "https2http" ? "127.0.0.1:80" : ""),
-                },
-          )
-        }
-      />
-      <FieldDescription>
-        {text(
-          "清空即可移除插件配置。",
-          "Choose “No plugin” to remove the plugin configuration.",
-        )}
-      </FieldDescription>
-    </Field>
+    <Selector
+      label={text("插件类型", "Plugin type")}
+      isDisabled={busy}
+      value={type}
+      options={[
+        { label: text("无插件", "No plugin"), value: "" },
+        { label: "https2http", value: "https2http" },
+        { label: "https2https", value: "https2https" },
+        { label: "tls2raw", value: "tls2raw" },
+        { label: "http2https", value: "http2https" },
+        { label: "http2http", value: "http2http" },
+        { label: "socks5", value: "socks5" },
+        { label: "static_file", value: "static_file" },
+      ]}
+      description={text(
+        "清空即可移除插件配置。",
+        "Choose “No plugin” to remove the plugin configuration.",
+      )}
+      onChange={(next) =>
+        onChange(
+          next === null || next === ""
+            ? null
+            : {
+                ...object,
+                type: next,
+                localAddr:
+                  object.localAddr ??
+                  (next === "https2http" ? "127.0.0.1:80" : ""),
+              },
+        )
+      }
+      htmlName={`${id}-plugin-type`}
+    />
   );
 }
 
@@ -288,46 +263,36 @@ export function JsonTextArea({
   }, [serialized]);
 
   return (
-    <Field>
-      <FieldLabel htmlFor="plugin-json">
-        {text("插件 JSON（高级）", "Plugin JSON (advanced)")}
-      </FieldLabel>
-      <textarea
-        id="plugin-json"
-        disabled={busy}
-        className="h-32 w-full rounded-md border bg-transparent p-2 font-mono text-xs"
-        value={draft}
-        onChange={(event) => {
-          const next = event.target.value;
-          setDraft(next);
-          if (!next.trim()) {
-            setError(null);
-            emitted.current = "";
-            onChange(null);
-            return;
-          }
-          try {
-            const parsed = JSON.parse(next);
-            emitted.current = JSON.stringify(parsed, null, 2);
-            onChange(parsed);
-            setError(null);
-          } catch (parseError) {
-            setError(
-              parseError instanceof Error ? parseError.message : String(parseError),
-            );
-          }
-        }}
-      />
-      {error ? (
-        <FieldDescription className="text-destructive">{error}</FieldDescription>
-      ) : (
-        <FieldDescription>
-          {text(
-            "留空表示不使用插件。",
-            "Leave empty for no plugin.",
-          )}
-        </FieldDescription>
-      )}
-    </Field>
+    <TextArea
+      label={text("插件 JSON（高级）", "Plugin JSON (advanced)")}
+      isDisabled={busy}
+      rows={8}
+      value={draft}
+      status={error ? { type: "error", message: error } : undefined}
+      description={
+        error ? undefined : text("留空表示不使用插件。", "Leave empty for no plugin.")
+      }
+      onChange={(next) => {
+        setDraft(next);
+        if (!next.trim()) {
+          setError(null);
+          emitted.current = "";
+          onChange(null);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(next);
+          emitted.current = JSON.stringify(parsed, null, 2);
+          onChange(parsed);
+          setError(null);
+        } catch (parseError) {
+          setError(
+            parseError instanceof Error
+              ? parseError.message
+              : String(parseError),
+          );
+        }
+      }}
+    />
   );
 }

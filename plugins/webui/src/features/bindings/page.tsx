@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   getProfileRuntime,
@@ -18,28 +17,29 @@ import {
 } from "@/hooks/api";
 import { useI18n } from "@/i18n";
 import { AppIcon } from "@/components/icon/AppIcon";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { ActionButton } from "@/components/common/action-button";
 import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
-} from "@/components/ui/card";
-import { EditorDialog } from "@/components/common/dialogs";
-import {
-  ActionButton,
   EmptyState,
   ErrorState,
-  PageHeading,
+  Page,
   PageLoading,
   RuntimeBadge,
 } from "@/components/common/page";
+import { EditorDialog } from "@/components/common/dialogs";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Grid } from "@astryxdesign/core/Grid";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Heading } from "@astryxdesign/core/Heading";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VStack } from "@astryxdesign/core/VStack";
+
 export default function Bindings() {
   const { t, text } = useI18n(),
     profiles = useProfiles(),
@@ -55,36 +55,32 @@ export default function Bindings() {
   );
   const assigned = (id: number) =>
     (bindings.data ?? [])
-      .filter((b) => b.profile_id === id && b.enabled)
-      .map((b) => b.proxy_id);
+      .filter((binding) => binding.profile_id === id && binding.enabled)
+      .map((binding) => binding.proxy_id);
   const visible = profiles.data ?? [];
-  const filtered = (proxies.data ?? []).filter((p) =>
-    `${p.name} ${p.proxy_type} ${p.local_ip} ${p.local_port}`
+  const filtered = (proxies.data ?? []).filter((proxy) =>
+    `${proxy.name} ${proxy.proxy_type} ${proxy.local_ip} ${proxy.local_port}`
       .toLowerCase()
       .includes(search.toLowerCase()),
   );
   return (
-    <div className="space-y-6">
-      <PageHeading
-        title={t("binding.assignments")}
-        description={text(
-          "将代理分配到服务器，并管理每个连接的运行状态。",
-          "Assign proxies to servers and control each connection.",
-        )}
-      >
-        <Button variant="outline" asChild>
-          <Link to="/proxies">
-            <AppIcon name="proxies" />
-            {t("nav.proxies")}
-          </Link>
-        </Button>
-      </PageHeading>
+    <Page
+      title={t("binding.assignments")}
+      description={text(
+        "将代理分配到服务器，并管理每个连接的运行状态。",
+        "Assign proxies to servers and control each connection.",
+      )}
+      actions={
+        <Button
+          variant="secondary"
+          label={t("nav.proxies")}
+          icon={<AppIcon name="proxies" />}
+          href="/proxies"
+        />
+      }
+    >
       <ErrorState
-        error={
-          profiles.error ||
-          proxies.error ||
-          bindings.error
-        }
+        error={profiles.error || proxies.error || bindings.error}
         retry={() => {
           void profiles.refetch();
           void proxies.refetch();
@@ -94,7 +90,7 @@ export default function Bindings() {
       {profiles.isPending || proxies.isPending || bindings.isPending ? (
         <PageLoading />
       ) : !visible.length ? (
-        <div className="rounded-lg border">
+        <Card>
           <EmptyState
             icon="profiles"
             title={t("binding.noProfiles")}
@@ -103,22 +99,22 @@ export default function Bindings() {
               "Add a server, then assign your local proxies to it.",
             )}
           >
-            <Button asChild>
-              <Link to="/profiles/new">
-                <AppIcon name="plus" />
-                {t("profile.create")}
-              </Link>
-            </Button>
+            <Button
+              variant="primary"
+              label={t("profile.create")}
+              icon={<AppIcon name="plus" />}
+              href="/profiles/new"
+            />
           </EmptyState>
-        </div>
+        </Card>
       ) : (
-        <div className="grid items-start gap-5 lg:grid-cols-2">
+        <Grid columns={{ minWidth: 380 }} gap={4}>
           {visible.map((profile) => (
             <Assignment
               key={profile.id}
               profile={profile}
-              proxies={(proxies.data ?? []).filter((p) =>
-                assigned(profile.id!).includes(p.id!),
+              proxies={(proxies.data ?? []).filter((proxy) =>
+                assigned(profile.id!).includes(proxy.id!),
               )}
               onConfigure={() => {
                 setActive(profile);
@@ -127,7 +123,7 @@ export default function Bindings() {
               }}
             />
           ))}
-        </div>
+        </Grid>
       )}
       <EditorDialog
         open={!!active}
@@ -138,71 +134,91 @@ export default function Bindings() {
         )}
         busy={save.isPending}
         onClose={() => setActive(null)}
+        width={640}
       >
-        <div className="relative">
-          <AppIcon
-            name="search"
-            className="absolute left-3 top-2.5 text-muted-foreground"
-          />
-          <Input
-            className="pl-9"
-            aria-label={t("binding.searchProxies")}
+        <VStack gap={4}>
+          <TextInput
+            label={t("binding.searchProxies")}
+            isLabelHidden
+            type="search"
+            startIcon={<AppIcon name="search" />}
             placeholder={t("binding.searchProxies")}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={setSearch}
           />
-        </div>
-        <div className="max-h-80 overflow-auto rounded-lg border">
-          {filtered.map((proxy) => (
-            <label
-              key={proxy.id}
-              className="flex cursor-pointer items-center gap-3 border-b p-4 last:border-0 hover:bg-muted/50"
-            >
-              <Checkbox
-                disabled={save.isPending}
-                checked={selected.includes(proxy.id!)}
-                onCheckedChange={(checked) =>
-                  setSelected((old) =>
-                    checked
-                      ? [...old, proxy.id!]
-                      : old.filter((id) => id !== proxy.id),
-                  )
-                }
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{proxy.name}</p>
-                <p className="mt-1 font-mono text-xs text-muted-foreground">
-                  {proxy.local_ip}:{proxy.local_port}
-                </p>
-              </div>
-              <Badge variant="outline">{proxy.proxy_type.toUpperCase()}</Badge>
-            </label>
-          ))}
-          {!filtered.length && (
-            <EmptyState title={t("binding.noMatchingProxies")} />
-          )}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-          <p className="text-sm text-muted-foreground">
-            {t("binding.selectedCount", { count: selected.length })}
-          </p>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              disabled={save.isPending}
-              onClick={() => setActive(null)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <ActionButton busy={save.isPending} onClick={() => save.mutate()}>
-              {t("common.save")}
-            </ActionButton>
+          <div className="max-h-80 overflow-auto rounded-lg border border-border">
+            {filtered.length ? (
+              <List density="compact">
+                {filtered.map((proxy) => (
+                  <ListItem
+                    key={proxy.id}
+                    label={proxy.name}
+                    description={
+                      <Text type="supporting">
+                        {proxy.local_ip}:{proxy.local_port}
+                      </Text>
+                    }
+                    endContent={
+                      <HStack gap={3} align="center">
+                        <Badge
+                          variant="neutral"
+                          label={proxy.proxy_type.toUpperCase()}
+                        />
+                        <CheckboxInput
+                          label={proxy.name}
+                          isLabelHidden
+                          value={selected.includes(proxy.id!)}
+                          isDisabled={save.isPending}
+                          onChange={(checked) =>
+                            setSelected((old) =>
+                              checked
+                                ? [...old, proxy.id!]
+                                : old.filter((id) => id !== proxy.id),
+                            )
+                          }
+                        />
+                      </HStack>
+                    }
+                  />
+                ))}
+              </List>
+            ) : (
+              <EmptyState title={t("binding.noMatchingProxies")} />
+            )}
           </div>
-        </div>
+          <HStack
+            justify="between"
+            align="center"
+            wrap="wrap"
+            gap={3}
+            className="border-t border-border pt-4"
+          >
+            <Text color="secondary">
+              {t("binding.selectedCount", { count: selected.length })}
+            </Text>
+            <HStack gap={2}>
+              <Button
+                variant="secondary"
+                label={t("common.cancel")}
+                isDisabled={save.isPending}
+                onClick={() => setActive(null)}
+              />
+              <ActionButton
+                variant="primary"
+                busy={save.isPending}
+                icon={<AppIcon name="check" />}
+                onClick={() => save.mutate()}
+              >
+                {t("common.save")}
+              </ActionButton>
+            </HStack>
+          </HStack>
+        </VStack>
       </EditorDialog>
-    </div>
+    </Page>
   );
 }
+
 function Assignment({
   profile,
   proxies,
@@ -228,7 +244,7 @@ function Assignment({
   });
   const statusFor = (name: string) =>
     statuses.data?.available
-      ? statuses.data.proxies.find((p) => p.name === name)
+      ? statuses.data.proxies.find((proxy) => proxy.name === name)
       : undefined;
   const action = useAction((kind: "start" | "stop") =>
     data(
@@ -248,126 +264,112 @@ function Assignment({
             ? t("binding.profileUnconfigured")
             : t("binding.profileStoppedState");
   return (
-    <Card className="gap-0 overflow-hidden shadow-none">
-      <CardHeader className="pb-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-2">
-            <CardTitle className="text-base">{profile.name}</CardTitle>
-            <CardDescription className="font-mono text-xs">
+    <Card>
+      <VStack gap={4}>
+        <HStack justify="between" align="start" gap={3} wrap="wrap">
+          <VStack gap={1}>
+            <Heading level={3}>{profile.name}</Heading>
+            <Text type="supporting">
               {profile.server_addr}:{profile.server_port}
-            </CardDescription>
-          </div>
+            </Text>
+          </VStack>
           <RuntimeBadge running={state?.running}>{label}</RuntimeBadge>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4 pb-5">
+        </HStack>
         <ErrorState
           error={runtime.error}
           retry={() => void runtime.refetch()}
         />
         {state?.config_pending && (
-          <Alert role="status">
-            <AppIcon name="info" />
-            <AlertTitle>{t("binding.updateRequired")}</AlertTitle>
-            <AlertDescription>
-              {t("binding.updateRequiredDescription")}
-            </AlertDescription>
-          </Alert>
+          <Banner
+            status="info"
+            title={t("binding.updateRequired")}
+            description={t("binding.updateRequiredDescription")}
+          />
         )}
-        <div className="flex items-center justify-between border-t pt-4">
-          <span className="text-sm text-muted-foreground">
-            {t("binding.assignedProxies")}
-          </span>
-          <Badge variant="secondary">{proxies.length}</Badge>
-        </div>
-        <div className="space-y-2">
-          {proxies.length ? (
-            proxies.map((proxy) => (
-              <div
-                key={proxy.id}
-                className="flex items-center justify-between gap-4 rounded-md bg-muted/50 px-3 py-2.5"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <AppIcon
-                    name="proxies"
-                    className="shrink-0 text-muted-foreground"
-                  />
-                  <span className="truncate text-sm">{proxy.name}</span>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {(() => {
-                    const live = statusFor(proxy.name);
-                    if (!live) {
-                      return (
-                        <span className="font-mono text-xs text-muted-foreground">
-                          {proxy.proxy_type.toUpperCase()} :{proxy.local_port}
-                        </span>
-                      );
-                    }
-                    const ok = live.status === "running";
-                    return (
-                      <>
-                        <span className="font-mono text-xs text-muted-foreground">
+        <Divider />
+        <HStack justify="between" align="center">
+          <Text type="supporting">{t("binding.assignedProxies")}</Text>
+          <Badge variant="neutral" label={String(proxies.length)} />
+        </HStack>
+        {proxies.length ? (
+          <List density="compact" hasDividers>
+            {proxies.map((proxy) => {
+              const live = statusFor(proxy.name);
+              return (
+                <ListItem
+                  key={proxy.id}
+                  label={proxy.name}
+                  startContent={<AppIcon name="proxies" />}
+                  description={
+                    <Text type="supporting">
+                      {proxy.proxy_type.toUpperCase()} :{proxy.local_port}
+                    </Text>
+                  }
+                  endContent={
+                    live ? (
+                      <HStack gap={2} align="center">
+                        <Text type="supporting">
                           {live.remote_addr || `:${proxy.local_port}`}
-                        </span>
+                        </Text>
                         <Badge
-                          variant={ok ? "secondary" : "destructive"}
-                          title={live.error || live.status}
-                        >
-                          {ok
-                            ? text("运行中", "Running")
-                            : live.status || text("异常", "Error")}
-                        </Badge>
-                      </>
-                    );
-                  })()}
-                </div>
-              </div>
-            ))
-          ) : (
-            <p className="py-5 text-center text-sm text-muted-foreground">
-              {t("binding.noAssignedProxies")}
-            </p>
-          )}
-        </div>
-      </CardContent>
-      <CardFooter className="flex flex-wrap justify-between gap-2 border-t bg-muted/20 py-3">
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label={`${t("binding.configure")} ${profile.name}`}
-          onClick={onConfigure}
-        >
-          <AppIcon name="status" />
-          {t("binding.configure")}
-        </Button>
-        <div className="flex gap-2">
-          {(state?.running || state?.desired_running) && (
+                          variant={live.status === "running" ? "success" : "error"}
+                          label={
+                            live.status === "running"
+                              ? text("运行中", "Running")
+                              : live.status || text("异常", "Error")
+                          }
+                        />
+                      </HStack>
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </List>
+        ) : (
+          <Text color="secondary">{t("binding.noAssignedProxies")}</Text>
+        )}
+        <Divider />
+        <HStack justify="between" wrap="wrap" gap={2}>
+          <Button
+            variant="secondary"
+            size="sm"
+            label={t("binding.configure")}
+            icon={<AppIcon name="status" />}
+            aria-label={`${t("binding.configure")} ${profile.name}`}
+            onClick={onConfigure}
+          />
+          <HStack gap={2}>
+            {(state?.running || state?.desired_running) && (
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                busy={action.isPending}
+                icon={<AppIcon name="stop" />}
+                onClick={() => action.mutate("stop")}
+              >
+                {t("binding.stopProfile")}
+              </ActionButton>
+            )}
             <ActionButton
-              variant="outline"
+              variant="primary"
               size="sm"
               busy={action.isPending}
-              onClick={() => action.mutate("stop")}
+              disabled={
+                runtime.isPending || !!runtime.error || !proxies.length
+              }
+              icon={<AppIcon name={state?.running ? "refresh" : "play"} />}
+              onClick={() => action.mutate("start")}
             >
-              <AppIcon name="stop" />
-              {t("binding.stopProfile")}
+              {state?.running
+                ? state.config_pending
+                  ? t("binding.applyUpdate")
+                  : t("app.reload")
+                : t("binding.startProfile")}
             </ActionButton>
-          )}
-          <ActionButton
-            size="sm"
-            busy={action.isPending}
-            disabled={runtime.isPending || !!runtime.error || !proxies.length}
-            onClick={() => action.mutate("start")}
-          >
-            <AppIcon name={state?.running ? "refresh" : "play"} />
-            {state?.running
-              ? state.config_pending
-                ? t("binding.applyUpdate")
-                : t("app.reload")
-              : t("binding.startProfile")}
-          </ActionButton>
-        </div>
-      </CardFooter>
+          </HStack>
+        </HStack>
+      </VStack>
     </Card>
   );
 }

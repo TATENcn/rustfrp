@@ -1,22 +1,8 @@
 import type { ReactNode } from "react";
 import { useI18n } from "@/i18n";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { ActionButton } from "./page";
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+
 export function EditorDialog({
   open,
   title,
@@ -24,6 +10,7 @@ export function EditorDialog({
   busy,
   onClose,
   children,
+  width = 760,
 }: {
   open: boolean;
   title: string;
@@ -31,30 +18,30 @@ export function EditorDialog({
   busy?: boolean;
   onClose: () => void;
   children: ReactNode;
+  width?: number;
 }) {
   return (
     <Dialog
-      open={open}
-      onOpenChange={(v) => {
-        if (!v && !busy) onClose();
+      isOpen={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
       }}
+      width={width}
+      maxHeight="90dvh"
+      purpose="form"
+      padding={6}
+      aria-busy={busy}
     >
-      <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
-        onInteractOutside={(e) => e.preventDefault()}
-        onEscapeKeyDown={(e) => {
-          if (busy) e.preventDefault();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {children}
-      </DialogContent>
+      <DialogHeader
+        title={title}
+        subtitle={description}
+        onOpenChange={() => onClose()}
+      />
+      {children}
     </Dialog>
   );
 }
+
 export function DeleteDialog({
   open,
   title,
@@ -73,25 +60,16 @@ export function DeleteDialog({
   const { t } = useI18n();
   return (
     <AlertDialog
-      open={open}
-      onOpenChange={(v) => {
-        if (!v && !busy) onClose();
+      isOpen={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
       }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>
-            {t("common.cancel")}
-          </AlertDialogCancel>
-          <ActionButton variant="destructive" busy={busy} onClick={onConfirm}>
-            {t("common.delete")}
-          </ActionButton>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      title={title}
+      description={description}
+      actionLabel={t("common.delete")}
+      cancelLabel={t("common.cancel")}
+      onAction={onConfirm}
+      isActionLoading={busy}
+    />
   );
 }

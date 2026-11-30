@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useToast } from "@astryxdesign/core/Toast";
 import type { ApiEnvelope } from "@/api/types";
 import { AppError, extractApiError } from "@/api/errors";
 import { getStatus } from "@/api/system";
@@ -65,15 +65,16 @@ export function useAction<T>(
   onSuccess?: () => void,
 ) {
   const client = useQueryClient();
+  const showToast = useToast();
   return useMutation({
     mutationFn: fn,
     onSuccess: async () => {
       onSuccess?.();
-      if (success) toast.success(success);
+      if (success) showToast({ body: success });
       await client.invalidateQueries();
     },
     onError: async (error) => {
-      toast.error(extractApiError(error).message);
+      showToast({ body: extractApiError(error).message, type: "error" });
       // A batch may have committed some records before a later request failed.
       await client.invalidateQueries();
     },
