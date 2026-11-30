@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useToast } from "@astryxdesign/core/Toast";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack } from "@astryxdesign/core/HStack";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/api/client";
 import type { FrpsProfile, LocalProxy, LocalVisitor } from "@/api/types";
 import {
@@ -21,23 +25,22 @@ import {
   type EntityKind,
 } from "@/lib/entities";
 import { AppIcon } from "@/components/icon/AppIcon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { DataTable, type Column } from "@/components/common/data-table";
 import {
   Choice,
   ErrorState,
-  PageHeading,
+  Page,
   PageLoading,
 } from "@/components/common/page";
 import { DeleteDialog, EditorDialog } from "@/components/common/dialogs";
 import { ResourceEditor } from "./editor";
 import { BatchDialog } from "./batch";
+
 export default function Resources({ kind }: { kind: EntityKind }) {
   const { t, text } = useI18n(),
     navigate = useNavigate(),
     location = useLocation();
+  const showToast = useToast();
   const query = useQuery({
     queryKey: [kind],
     queryFn: () => data(apiGet<Entity[]>(`/${kind}`)),
@@ -111,9 +114,7 @@ export default function Resources({ kind }: { kind: EntityKind }) {
       key: "protocol",
       title: text("协议", "Protocol"),
       cell: (row) => (
-        <Badge variant="outline" className="font-mono text-[11px]">
-          {getProtocol(row).toUpperCase()}
-        </Badge>
+        <Badge label={getProtocol(row).toUpperCase()} variant="neutral" />
       ),
     },
   ];
@@ -133,11 +134,14 @@ export default function Resources({ kind }: { kind: EntityKind }) {
         key: "tls",
         title: "TLS",
         cell: (row) => (
-          <Badge variant="secondary">
-            {(row as FrpsProfile).tls_enable
-              ? text("已启用", "Enabled")
-              : text("未启用", "Disabled")}
-          </Badge>
+          <Badge
+            variant="neutral"
+            label={
+              (row as FrpsProfile).tls_enable
+                ? text("已启用", "Enabled")
+                : text("未启用", "Disabled")
+            }
+          />
         ),
       },
     );
@@ -165,17 +169,17 @@ export default function Resources({ kind }: { kind: EntityKind }) {
         key: "security",
         title: text("安全选项", "Security"),
         cell: (row) => (
-          <div className="flex gap-1">
+          <HStack gap={1} wrap="wrap">
             {(row as LocalProxy).use_encryption && (
-              <Badge variant="secondary">{t("proxy.encryption")}</Badge>
+              <Badge variant="neutral" label={t("proxy.encryption")} />
             )}
             {(row as LocalProxy).use_compression && (
-              <Badge variant="secondary">{t("proxy.compression")}</Badge>
+              <Badge variant="neutral" label={t("proxy.compression")} />
             )}
             {!(row as LocalProxy).use_encryption &&
               !(row as LocalProxy).use_compression &&
               "—"}
-          </div>
+          </HStack>
         ),
       },
       {
@@ -185,6 +189,8 @@ export default function Resources({ kind }: { kind: EntityKind }) {
           <Button
             variant="ghost"
             size="sm"
+            label={text("复制地址", "Copy addresses")}
+            icon={<AppIcon name="copy" />}
             onClick={async () => {
               const addresses = mappedAddresses(
                 row as LocalProxy,
@@ -192,20 +198,20 @@ export default function Resources({ kind }: { kind: EntityKind }) {
                 bindings.data ?? [],
               );
               if (!addresses.length)
-                return toast.warning(t("proxy.noMappedAddress"));
+                return showToast({
+                  body: t("proxy.noMappedAddress"),
+                  type: "error",
+                });
               try {
                 await navigator.clipboard.writeText(addresses.join("\n"));
-                toast.success(
-                  t("proxy.copySuccess", { count: addresses.length }),
-                );
+                showToast({
+                  body: t("proxy.copySuccess", { count: addresses.length }),
+                });
               } catch {
-                toast.error(t("proxy.copyFailed"));
+                showToast({ body: t("proxy.copyFailed"), type: "error" });
               }
             }}
-          >
-            <AppIcon name="copy" />
-            {text("复制地址", "Copy addresses")}
-          </Button>
+          />
         ),
       },
     );
@@ -237,33 +243,35 @@ export default function Resources({ kind }: { kind: EntityKind }) {
         title: text("状态", "Status"),
         cell: (row) => (
           <Badge
-            variant={(row as LocalVisitor).enabled ? "secondary" : "outline"}
-          >
-            {(row as LocalVisitor).enabled
-              ? t("common.enabled")
-              : t("common.disabled")}
-          </Badge>
+            variant="neutral"
+            label={
+              (row as LocalVisitor).enabled
+                ? t("common.enabled")
+                : t("common.disabled")
+            }
+          />
         ),
       },
     );
   columns.push({
     key: "actions",
     title: t("common.actions"),
-    className: "text-right",
+    align: "end",
     cell: (row) => (
-      <div className="flex justify-end gap-1">
-        <Button variant="ghost" size="sm" onClick={() => setEditing(row)}>
-          {t("common.edit")}
-        </Button>
+      <HStack gap={1} justify="end">
         <Button
           variant="ghost"
           size="sm"
-          className="text-muted-foreground hover:text-destructive"
+          label={t("common.edit")}
+          onClick={() => setEditing(row)}
+        />
+        <Button
+          variant="ghost"
+          size="sm"
+          label={t("common.delete")}
           onClick={() => setDeleting(row)}
-        >
-          {t("common.delete")}
-        </Button>
-      </div>
+        />
+      </HStack>
     ),
   });
   const description =
@@ -281,19 +289,32 @@ export default function Resources({ kind }: { kind: EntityKind }) {
             "通过安全隧道连接其他用户共享的服务。",
             "Connect to shared services through secure tunnels.",
           );
+  const protocols = [
+    ...new Set((query.data ?? []).map(getProtocol)),
+  ].sort();
   return (
-    <div className="space-y-6">
-      <PageHeading title={t(`nav.${kind}`)} description={description}>
-        {kind === "proxies" && (
-          <Button variant="outline" onClick={() => setBatch(true)}>
-            {t("proxy.batchCreate")}
-          </Button>
-        )}
-        <Button onClick={() => setEditing(defaults())}>
-          <AppIcon name="plus" />
-          {t(`${singular}.create`)}
-        </Button>
-      </PageHeading>
+    <Page
+      title={t(`nav.${kind}`)}
+      description={description}
+      actions={
+        <>
+          {kind === "proxies" && (
+            <Button
+              variant="secondary"
+              label={t("proxy.batchCreate")}
+              icon={<AppIcon name="downloads" />}
+              onClick={() => setBatch(true)}
+            />
+          )}
+          <Button
+            variant="primary"
+            label={t(`${singular}.create`)}
+            icon={<AppIcon name="plus" />}
+            onClick={() => setEditing(defaults())}
+          />
+        </>
+      }
+    >
       <ErrorState
         error={
           query.error ||
@@ -306,46 +327,43 @@ export default function Resources({ kind }: { kind: EntityKind }) {
           void bindings.refetch();
         }}
       />
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative w-full sm:w-72">
-          <AppIcon
-            name="search"
-            className="absolute left-3 top-2.5 text-muted-foreground"
-          />
-          <Input
-            className="pl-9"
-            aria-label={t("common.search")}
-            placeholder={text("搜索名称或地址…", "Search by name or address…")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      <HStack gap={3} wrap="wrap" align="end">
+        <TextInput
+          label={t("common.search")}
+          isLabelHidden
+          type="search"
+          width={288}
+          startIcon={<AppIcon name="search" />}
+          placeholder={text("搜索名称或地址…", "Search by name or address…")}
+          value={search}
+          onChange={setSearch}
+        />
         <Choice
           label={text("协议筛选", "Filter protocol")}
           value={protocol}
           onChange={setProtocol}
-          className="w-36"
+          width={144}
           options={[
             { value: "all", label: text("所有协议", "All protocols") },
-            ...[...new Set((query.data ?? []).map(getProtocol))]
-              .sort()
-              .map((value) => ({ value, label: value.toUpperCase() })),
+            ...protocols.map((value) => ({
+              value,
+              label: value.toUpperCase(),
+            })),
           ]}
         />
         {(search || protocol !== "all") && (
           <Button
             variant="ghost"
             size="sm"
+            label={text("重置", "Reset")}
+            icon={<AppIcon name="close" />}
             onClick={() => {
               setSearch("");
               setProtocol("all");
             }}
-          >
-            {text("重置", "Reset")}
-            <AppIcon name="close" />
-          </Button>
+          />
         )}
-      </div>
+      </HStack>
       {query.isPending ? (
         <PageLoading />
       ) : (
@@ -393,6 +411,6 @@ export default function Resources({ kind }: { kind: EntityKind }) {
           onClose={() => setBatch(false)}
         />
       )}
-    </div>
+    </Page>
   );
 }

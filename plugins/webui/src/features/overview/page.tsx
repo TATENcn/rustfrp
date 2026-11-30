@@ -1,30 +1,29 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import { getMetricsHistory } from "@/api/metrics";
 import { data, useStatus } from "@/hooks/api";
 import { useI18n } from "@/i18n";
 import { formatBytes, formatDuration, formatPercent } from "@/i18n/format";
 import { extrapolateUptime } from "@/stores/uptime";
-import { AppIcon } from "@/components/icon/AppIcon";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AppIcon, type IconName } from "@/components/icon/AppIcon";
 import {
   Choice,
-  ErrorState,
-  PageHeading,
+  Page,
   PageLoading,
+  ErrorState,
 } from "@/components/common/page";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Heading } from "@astryxdesign/core/Heading";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import { ProcessSidebar } from "./process-sidebar";
 import { MetricsChart, type ChartPoint } from "./metrics-chart";
 import { TrafficPanel } from "./traffic-panel";
+
 export default function Overview() {
   const { t, text, locale } = useI18n(),
     status = useStatus();
@@ -34,7 +33,8 @@ export default function Overview() {
   const metrics = useQuery({
     queryKey: ["metrics"],
     queryFn: () => data(getMetricsHistory()),
-    refetchInterval: (q) => (q.state.fetchFailureCount ? 30000 : 5000),
+    refetchInterval: (query) =>
+      query.state.fetchFailureCount ? 30000 : 5000,
   });
   useEffect(() => {
     const timer = setInterval(() => {
@@ -47,209 +47,226 @@ export default function Overview() {
   const cutoff =
     (latest ? Date.parse(latest.timestamp) : now) - Number(period) * 60000;
   const resourcePoints: ChartPoint[] = samples
-    .filter((s) => Date.parse(s.timestamp) >= cutoff)
-    .map((s) => ({
-      timestamp: Date.parse(s.timestamp),
+    .filter((sample) => Date.parse(sample.timestamp) >= cutoff)
+    .map((sample) => ({
+      timestamp: Date.parse(sample.timestamp),
       host:
-        metric === "cpu" ? s.system_cpu_percent : s.system_memory_used_bytes,
-      daemon: metric === "cpu" ? s.daemon_cpu_percent : s.daemon_memory_bytes,
+        metric === "cpu"
+          ? sample.system_cpu_percent
+          : sample.system_memory_used_bytes,
+      daemon:
+        metric === "cpu" ? sample.daemon_cpu_percent : sample.daemon_memory_bytes,
     }));
   const refresh = () => {
     void status.refetch();
     void metrics.refetch();
   };
+  const tiles: {
+    label: string;
+    value: string;
+    hint: string;
+    icon: IconName;
+  }[] = [
+    {
+      label: text("运行中的实例", "Active instances"),
+      value: String(status.data?.active_frpc_instances ?? "—"),
+      hint: text(
+        `共 ${status.data?.total_profiles ?? 0} 个服务器配置`,
+        `Across ${status.data?.total_profiles ?? 0} profiles`,
+      ),
+      icon: "activity",
+    },
+    {
+      label: text("代理规则", "Proxy rules"),
+      value: String(status.data?.total_proxies ?? "—"),
+      hint: text(
+        `${status.data?.total_bindings ?? 0} 条分配关系`,
+        `${status.data?.total_bindings ?? 0} assignments configured`,
+      ),
+      icon: "proxies",
+    },
+    {
+      label: text("系统 CPU", "System CPU"),
+      value: latest ? formatPercent(latest.system_cpu_percent, locale) : "—",
+      hint: latest
+        ? text(
+            `内存 ${formatBytes(latest.system_memory_used_bytes, locale)}`,
+            `${formatBytes(latest.system_memory_used_bytes, locale)} memory in use`,
+          )
+        : text("等待采样", "Waiting for samples"),
+      icon: "cpu",
+    },
+    {
+      label: text("运行时间", "Uptime"),
+      value: status.data
+        ? formatDuration(
+            extrapolateUptime(
+              status.data.uptime_secs,
+              status.dataUpdatedAt,
+              now,
+            ),
+            locale,
+            { style: "narrow" },
+          )
+        : "—",
+      hint: text("自服务启动以来", "Since the service started"),
+      icon: "clock",
+    },
+  ];
   return (
-    <div className="space-y-6">
-      <PageHeading
-        title={t("nav.dashboard")}
-        description={text(
-          "查看连接、资源占用和网络流量。",
-          "Monitor your connections, resources, and network traffic.",
-        )}
-      >
-        <Button
-          variant="outline"
-          disabled={status.isFetching || metrics.isFetching}
-          onClick={refresh}
-        >
-          <AppIcon name="refresh" />
-          {t("common.refresh")}
-        </Button>
-        <Button asChild>
-          <Link to="/profiles/new">
-            <AppIcon name="plus" />
-            {t("profile.create")}
-          </Link>
-        </Button>
-      </PageHeading>
-      <ErrorState
-        error={status.error || metrics.error}
-        retry={refresh}
-      />
+    <Page
+      title={t("nav.dashboard")}
+      description={text(
+        "查看连接、资源占用和网络流量。",
+        "Monitor your connections, resources, and network traffic.",
+      )}
+      actions={
+        <>
+          <Button
+            variant="secondary"
+            label={t("common.refresh")}
+            icon={<AppIcon name="refresh" />}
+            isDisabled={status.isFetching || metrics.isFetching}
+            onClick={refresh}
+          />
+          <Button
+            variant="primary"
+            label={t("profile.create")}
+            icon={<AppIcon name="plus" />}
+            href="/profiles/new"
+          />
+        </>
+      }
+    >
+      <ErrorState error={status.error || metrics.error} retry={refresh} />
       {status.isPending ? (
         <PageLoading />
       ) : (
         <>
-          <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
             <aside
               aria-label={text("运行进程", "Processes")}
               className="min-w-0 xl:order-last xl:sticky xl:top-6"
             >
               <ProcessSidebar processes={status.data?.processes ?? []} />
             </aside>
-            <div className="min-w-0 space-y-6">
-              <div className="grid grid-cols-2 gap-3 lg:gap-4 2xl:grid-cols-4">
-                {[
-                  {
-                    label: text("运行中的实例", "Active instances"),
-                    value: String(status.data?.active_frpc_instances ?? "—"),
-                    hint: text(
-                      `共 ${status.data?.total_profiles ?? 0} 个服务器配置`,
-                      `Across ${status.data?.total_profiles ?? 0} profiles`,
-                    ),
-                    icon: "activity" as const,
-                  },
-                  {
-                    label: text("代理规则", "Proxy rules"),
-                    value: String(status.data?.total_proxies ?? "—"),
-                    hint: text(
-                      `${status.data?.total_bindings ?? 0} 条分配关系`,
-                      `${status.data?.total_bindings ?? 0} assignments configured`,
-                    ),
-                    icon: "proxies" as const,
-                  },
-                  {
-                    label: text("系统 CPU", "System CPU"),
-                    value: latest
-                      ? formatPercent(latest.system_cpu_percent, locale)
-                      : "—",
-                    hint: latest
-                      ? text(
-                          `内存 ${formatBytes(latest.system_memory_used_bytes, locale)}`,
-                          `${formatBytes(latest.system_memory_used_bytes, locale)} memory in use`,
-                        )
-                      : text("等待采样", "Waiting for samples"),
-                    icon: "cpu" as const,
-                  },
-                  {
-                    label: text("运行时间", "Uptime"),
-                    value: status.data
-                      ? formatDuration(
-                          extrapolateUptime(
-                            status.data.uptime_secs,
-                            status.dataUpdatedAt,
-                            now,
-                          ),
-                          locale,
-                          { style: "narrow" },
-                        )
-                      : "—",
-                    hint: text("自服务启动以来", "Since the service started"),
-                    icon: "clock" as const,
-                  },
-                ].map((item) => (
-                  <Card key={item.label} className="gap-3 py-5 shadow-none">
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 px-4 sm:px-6">
-                      <CardDescription>{item.label}</CardDescription>
-                      <AppIcon
-                        name={item.icon}
-                        className="text-muted-foreground"
-                      />
-                    </CardHeader>
-                    <CardContent className="px-4 sm:px-6">
-                      <p className="text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">
-                        {item.value}
-                      </p>
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        {item.hint}
-                      </p>
-                    </CardContent>
+            <VStack gap={6} className="min-w-0">
+              <Grid columns={{ minWidth: 220 }} gap={3}>
+                {tiles.map((tile) => (
+                  <Card key={tile.label}>
+                    <VStack gap={2}>
+                      <HStack justify="between" align="center" gap={2}>
+                        <Text type="supporting">{tile.label}</Text>
+                        <AppIcon
+                          name={tile.icon}
+                          className="text-secondary"
+                        />
+                      </HStack>
+                      <Text
+                        size="2xl"
+                        weight="semibold"
+                        hasTabularNumbers
+                        display="block"
+                      >
+                        {tile.value}
+                      </Text>
+                      <Text type="supporting">{tile.hint}</Text>
+                    </VStack>
                   </Card>
                 ))}
-              </div>
-              <Card className="shadow-none">
-                <CardHeader className="gap-4 sm:flex sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
-                  <div className="space-y-1">
-                    <CardTitle>
-                      {text("资源趋势", "Resource activity")}
-                    </CardTitle>
-                    <CardDescription>
-                      {text(
-                        "对比主机与 RustFRP 服务的资源使用情况。",
-                        "Host and RustFRP resource usage over time.",
-                      )}
-                    </CardDescription>
-                  </div>
-                  <div className="flex flex-wrap gap-3">
-                    <Tabs value={metric} onValueChange={setMetric}>
-                      <TabsList>
-                        <TabsTrigger value="cpu">CPU</TabsTrigger>
-                        <TabsTrigger value="memory">
-                          {text("内存", "Memory")}
-                        </TabsTrigger>
-                      </TabsList>
-                    </Tabs>
-                    <Choice
-                      label={text("时间范围", "Time range")}
-                      value={period}
-                      options={[
-                        {
-                          value: "15",
-                          label: text("最近 15 分钟", "Last 15 minutes"),
-                        },
-                        {
-                          value: "60",
-                          label: text("最近 1 小时", "Last hour"),
-                        },
-                        {
-                          value: "5",
-                          label: text("最近 5 分钟", "Last 5 minutes"),
-                        },
-                      ]}
-                      onChange={setPeriod}
-                      className="w-40"
-                    />
-                  </div>
-                </CardHeader>
-                <CardContent>
+              </Grid>
+              <Card>
+                <VStack gap={4}>
+                  <HStack
+                    justify="between"
+                    align="start"
+                    wrap="wrap"
+                    gap={3}
+                  >
+                    <VStack gap={1}>
+                      <Heading level={2}>
+                        {text("资源趋势", "Resource activity")}
+                      </Heading>
+                      <Text type="supporting">
+                        {text(
+                          "对比主机与 RustFRP 服务的资源使用情况。",
+                          "Host and RustFRP resource usage over time.",
+                        )}
+                      </Text>
+                    </VStack>
+                    <HStack gap={3} wrap="wrap" align="center">
+                      <SegmentedControl
+                        label={text("指标", "Metric")}
+                        value={metric}
+                        onChange={setMetric}
+                      >
+                        <SegmentedControlItem value="cpu" label="CPU" />
+                        <SegmentedControlItem
+                          value="memory"
+                          label={text("内存", "Memory")}
+                        />
+                      </SegmentedControl>
+                      <Choice
+                        label={text("时间范围", "Time range")}
+                        value={period}
+                        options={[
+                          {
+                            value: "15",
+                            label: text("最近 15 分钟", "Last 15 minutes"),
+                          },
+                          {
+                            value: "60",
+                            label: text("最近 1 小时", "Last hour"),
+                          },
+                          {
+                            value: "5",
+                            label: text("最近 5 分钟", "Last 5 minutes"),
+                          },
+                        ]}
+                        onChange={setPeriod}
+                        width={160}
+                      />
+                    </HStack>
+                  </HStack>
                   <MetricsChart
                     points={resourcePoints}
                     config={{
                       host: {
                         label: text("主机", "Host"),
-                        color: "var(--chart-1)",
+                        color: "var(--color-accent)",
                       },
-                      daemon: { label: "RustFRP", color: "var(--chart-3)" },
+                      daemon: {
+                        label: "RustFRP",
+                        color: "var(--color-info)",
+                      },
                     }}
-                    format={(n) =>
+                    format={(value) =>
                       metric === "cpu"
-                        ? formatPercent(n, locale)
-                        : formatBytes(n, locale)
+                        ? formatPercent(value, locale)
+                        : formatBytes(value, locale)
                     }
                     domain={metric === "cpu" ? [0, 100] : undefined}
                     label={text("资源使用趋势", "Resource usage chart")}
                   />
-                </CardContent>
+                </VStack>
               </Card>
-              <div className="grid min-w-0 gap-6">
-                <TrafficPanel
-                  history={metrics.data}
-                  cutoff={cutoff}
-                  period={period}
-                  onPeriodChange={setPeriod}
-                  processes={status.data?.processes ?? []}
-                />
-              </div>
-            </div>
+              <TrafficPanel
+                history={metrics.data}
+                cutoff={cutoff}
+                period={period}
+                onPeriodChange={setPeriod}
+                processes={status.data?.processes ?? []}
+              />
+            </VStack>
           </div>
-          <p className="text-xs text-muted-foreground">
+          <Text type="supporting">
             {text("每 5 秒更新指标", "Metrics update every 5 seconds")} ·{" "}
             {status.dataUpdatedAt
               ? new Date(status.dataUpdatedAt).toLocaleTimeString(locale)
               : "—"}
-          </p>
+          </Text>
         </>
       )}
-    </div>
+    </Page>
   );
 }

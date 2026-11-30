@@ -1,60 +1,48 @@
 import {
   createContext,
   useContext,
-  useEffect,
   useState,
   type ReactNode,
 } from "react";
+
 export type ThemeMode = "system" | "light" | "dark";
+
+export interface Preferences {
+  mode: ThemeMode;
+  setMode: (mode: ThemeMode) => void;
+}
+
+const MODES: ThemeMode[] = ["light", "dark", "system"];
+
 function initialMode(): ThemeMode {
   try {
     const mode = JSON.parse(
       localStorage.getItem("rustfrp-ui-preferences") || "{}",
     ).mode;
-    return ["light", "dark", "system"].includes(mode) ? mode : "system";
+    return MODES.includes(mode) ? mode : "system";
   } catch {
     return "system";
   }
 }
-function useSettings() {
-  const [mode, setMode] = useState<ThemeMode>(initialMode);
-  const [dark, setDark] = useState(
-    () =>
-      mode === "dark" ||
-      (mode === "system" && matchMedia("(prefers-color-scheme: dark)").matches),
-  );
-  useEffect(() => {
-    const media = matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      const value = mode === "dark" || (mode === "system" && media.matches);
-      document.documentElement.classList.toggle("dark", value);
-      setDark(value);
-    };
-    apply();
-    localStorage.setItem(
-      "rustfrp-ui-preferences",
-      JSON.stringify({ version: 2, mode }),
-    );
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [mode]);
-  return {
-    mode,
-    dark,
-    setMode,
-  };
-}
-const SettingsContext = createContext<ReturnType<typeof useSettings> | null>(
-  null,
-);
+
+const SettingsContext = createContext<Preferences | null>(null);
+
 export function PreferencesProvider({ children }: { children: ReactNode }) {
+  const [mode, setMode] = useState<ThemeMode>(initialMode);
+  // Astryx's Theme owns color-scheme through data-theme; persist the choice so
+  // the next launch paints the same mode.
+  localStorage.setItem(
+    "rustfrp-ui-preferences",
+    JSON.stringify({ version: 2, mode }),
+  );
   return (
-    <SettingsContext.Provider value={useSettings()}>
+    <SettingsContext.Provider value={{ mode, setMode: (next) => setMode(next) }}>
       {children}
     </SettingsContext.Provider>
   );
 }
-export function usePreferences() {
+
+export function usePreferences(): Preferences {
   const context = useContext(SettingsContext);
   if (!context) throw new Error("Missing PreferencesProvider");
   return context;

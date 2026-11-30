@@ -1,51 +1,81 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useI18n } from "@/i18n";
 import { extractApiError } from "@/api/errors";
 import { AppIcon, type IconName } from "@/components/icon/AppIcon";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-  EmptyContent,
-} from "@/components/ui/empty";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { ActionButton } from "@/components/common/action-button";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { EmptyState as AstryxEmptyState } from "@astryxdesign/core/EmptyState";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { StatusDot } from "@astryxdesign/core/StatusDot";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+
+export { ActionButton };
+
+/** Shared page frame: capped content width, one heading band, then content. */
+export function Page({
+  title,
+  description,
+  actions,
+  children,
+  maxWidth = 1440,
+}: {
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  maxWidth?: number;
+}) {
+  return (
+    <VStack
+      gap={6}
+      padding={6}
+      className="mx-auto w-full min-w-0"
+      style={{ maxWidth }}
+    >
+      <PageHeading title={title} description={description}>
+        {actions}
+      </PageHeading>
+      {children}
+    </VStack>
+  );
+}
+
 export function PageHeading({
   title,
   description,
+  actions,
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
+  actions?: ReactNode;
   children?: ReactNode;
 }) {
+  const trailing = actions ?? children;
   return (
-    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-      <div className="space-y-1.5">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-          {description}
-        </p>
-      </div>
-      {children && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {children}
-        </div>
-      )}
-    </div>
+    <HStack justify="between" align="start" gap={4} wrap="wrap">
+      <VStack gap={1} className="min-w-0">
+        <Heading level={1}>{title}</Heading>
+        {description ? (
+          <Text color="secondary" display="block">
+            {description}
+          </Text>
+        ) : null}
+      </VStack>
+      {trailing ? (
+        <HStack gap={2} wrap="wrap" align="center">
+          {trailing}
+        </HStack>
+      ) : null}
+    </HStack>
   );
 }
+
 export function ErrorState({
   error,
   retry,
@@ -56,25 +86,25 @@ export function ErrorState({
   const { text, t } = useI18n();
   if (!error) return null;
   return (
-    <Alert variant="destructive">
-      <AppIcon name="alert" />
-      <AlertTitle>{text("无法加载数据", "Unable to load data")}</AlertTitle>
-      <AlertDescription>
-        <p className="break-words">{extractApiError(error).message}</p>
-        {retry && (
+    <Banner
+      status="error"
+      role="alert"
+      title={text("无法加载数据", "Unable to load data")}
+      description={extractApiError(error).message}
+      endContent={
+        retry ? (
           <Button
-            variant="outline"
+            label={t("common.refresh")}
             size="sm"
-            className="mt-2 text-foreground"
+            variant="secondary"
             onClick={retry}
-          >
-            {t("common.refresh")}
-          </Button>
-        )}
-      </AlertDescription>
-    </Alert>
+          />
+        ) : undefined
+      }
+    />
   );
 }
+
 export function EmptyState({
   title,
   description,
@@ -88,50 +118,35 @@ export function EmptyState({
 }) {
   const { text } = useI18n();
   return (
-    <Empty className="min-h-64">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <AppIcon name={icon} />
-        </EmptyMedia>
-        <EmptyTitle>{title ?? text("暂无数据", "No data yet")}</EmptyTitle>
-        <EmptyDescription>
-          {description ??
-            text(
-              "添加配置后，相关数据会显示在这里。",
-              "Your data will appear here when it is available.",
-            )}
-        </EmptyDescription>
-      </EmptyHeader>
-      {children && <EmptyContent>{children}</EmptyContent>}
-    </Empty>
+    <AstryxEmptyState
+      icon={<AppIcon name={icon} size={28} />}
+      title={title ?? text("暂无数据", "No data yet")}
+      description={
+        description ??
+        text(
+          "添加配置后，相关数据会显示在这里。",
+          "Your data will appear here when it is available.",
+        )
+      }
+      actions={children}
+    />
   );
 }
+
 export function PageLoading() {
   return (
-    <div role="status" aria-label="Loading" className="space-y-6">
-      <Skeleton className="h-12 w-60" />
-      <div className="grid gap-4 sm:grid-cols-3">
-        {[1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-28" />
+    <VStack gap={4} padding={6} aria-busy>
+      <Skeleton width={240} height={32} />
+      <HStack gap={4} wrap="wrap">
+        {[1, 2, 3].map((index) => (
+          <Skeleton key={index} width={240} height={96} />
         ))}
-      </div>
-      <Skeleton className="h-80" />
-    </div>
+      </HStack>
+      <Skeleton width="100%" height={320} />
+    </VStack>
   );
 }
-export function ActionButton({
-  busy,
-  children,
-  disabled,
-  ...props
-}: ComponentProps<typeof Button> & { busy?: boolean }) {
-  return (
-    <Button disabled={busy || disabled} {...props}>
-      {busy && <AppIcon name="loading" className="animate-spin" />}
-      {children}
-    </Button>
-  );
-}
+
 export function Choice({
   label,
   value,
@@ -139,7 +154,10 @@ export function Choice({
   onChange,
   className,
   disabled,
-  id,
+  width,
+  placeholder,
+  required,
+  id: _id,
 }: {
   label: string;
   value?: number | string | null;
@@ -147,31 +165,33 @@ export function Choice({
   onChange: (value: string) => void;
   className?: string;
   disabled?: boolean;
+  width?: number | string;
+  placeholder?: string;
+  required?: boolean;
+  /** Legacy prop: the Astryx field owns its own input id. */
   id?: string;
 }) {
   return (
-    <Select
+    <Selector
+      label={label}
+      isLabelHidden
+      placeholder={placeholder ?? label}
       value={value == null ? "" : String(value)}
-      onValueChange={onChange}
-      disabled={disabled}
-    >
-      <SelectTrigger
-        id={id}
-        aria-label={label}
-        className={className ?? "w-full"}
-      >
-        <SelectValue placeholder={label} />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={String(option.value)}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+      options={options.map((option) => ({
+        value: String(option.value),
+        label: option.label,
+      }))}
+      onChange={(next) => {
+        if (next != null) onChange(next);
+      }}
+      isDisabled={disabled}
+      isRequired={required}
+      width={width}
+      containerClassName={className}
+    />
   );
 }
+
 export function RuntimeBadge({
   running,
   children,
@@ -180,13 +200,15 @@ export function RuntimeBadge({
   children?: ReactNode;
 }) {
   const { text } = useI18n();
+  const label = running ? text("运行中", "Running") : text("已停止", "Stopped");
   return (
-    <Badge variant="outline" className="gap-1.5 font-normal">
-      <span
-        className={`size-1.5 rounded-full ${running ? "bg-emerald-500" : "bg-muted-foreground"}`}
+    <HStack gap={1.5} align="center">
+      <StatusDot
+        variant={running ? "success" : "neutral"}
+        label={label}
+        isPulsing={running}
       />
-      {children ??
-        (running ? text("运行中", "Running") : text("已停止", "Stopped"))}
-    </Badge>
+      <Text type="supporting">{children ?? label}</Text>
+    </HStack>
   );
 }

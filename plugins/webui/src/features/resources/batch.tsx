@@ -1,5 +1,9 @@
 import { useState } from "react";
-import { toast } from "sonner";
+import { useToast } from "@astryxdesign/core/Toast";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Grid } from "@astryxdesign/core/Grid";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { apiPost } from "@/api/client";
 import type { LocalProxy } from "@/api/types";
 import { data, useAction } from "@/hooks/api";
@@ -7,9 +11,8 @@ import { useI18n } from "@/i18n";
 import { defaultProxy, parsePortSpec } from "@/lib/entities";
 import { EditorDialog } from "@/components/common/dialogs";
 import { ActionButton, Choice } from "@/components/common/page";
-import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { AppIcon } from "@/components/icon/AppIcon";
+
 export function BatchDialog({
   existing,
   onClose,
@@ -18,6 +21,7 @@ export function BatchDialog({
   onClose: () => void;
 }) {
   const { t, text } = useI18n();
+  const showToast = useToast();
   const [spec, setSpec] = useState(""),
     [type, setType] = useState("tcp"),
     [ip, setIp] = useState("127.0.0.1");
@@ -37,7 +41,7 @@ export function BatchDialog({
       }
       if (!ports.length || !ip.trim()) throw new Error(t("proxy.batchInvalid"));
       const conflicts = ports.filter((port) =>
-        existing.some((p) => p.name === `${type}-${port}`),
+        existing.some((proxy) => proxy.name === `${type}-${port}`),
       );
       if (conflicts.length)
         throw new Error(
@@ -61,7 +65,7 @@ export function BatchDialog({
       } catch {
         throw new Error(t("proxy.batchPartial", { created }));
       }
-      toast.success(t("proxy.batchSuccess", { count: created }));
+      showToast({ body: t("proxy.batchSuccess", { count: created }) });
     },
     undefined,
     onClose,
@@ -76,69 +80,67 @@ export function BatchDialog({
       )}
       busy={create.isPending}
       onClose={onClose}
+      width={560}
     >
       <form
-        className="space-y-5"
-        onSubmit={(e) => {
-          e.preventDefault();
+        onSubmit={(event) => {
+          event.preventDefault();
           create.mutate();
         }}
       >
-        <fieldset disabled={create.isPending} className="space-y-5">
-          <Field>
-            <FieldLabel htmlFor="ports">{t("proxy.batchPorts")}</FieldLabel>
-            <Input
-              id="ports"
-              required
+        <fieldset disabled={create.isPending}>
+          <div className="space-y-5">
+            <TextInput
+              label={t("proxy.batchPorts")}
               value={spec}
-              onChange={(e) => setSpec(e.target.value)}
+              isRequired
               placeholder="8080, 9000-9005"
-            />
-            <FieldDescription>
-              {text(
+              description={text(
                 "支持单个端口、逗号列表或连续范围，最多 100 个。",
                 "Single ports, comma-separated lists, or ranges. Up to 100 ports.",
               )}
-            </FieldDescription>
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="batch-type">{t("proxy.type")}</FieldLabel>
+              onChange={setSpec}
+            />
+            <Grid columns={2} gap={4}>
               <Choice
-                id="batch-type"
                 label={t("proxy.type")}
                 value={type}
                 onChange={setType}
-                options={["tcp", "udp"].map((v) => ({
-                  value: v,
-                  label: v.toUpperCase(),
+                options={["tcp", "udp"].map((value) => ({
+                  value,
+                  label: value.toUpperCase(),
                 }))}
               />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="batch-ip">{t("proxy.localIp")}</FieldLabel>
-              <Input
-                id="batch-ip"
-                required
+              <TextInput
+                label={t("proxy.localIp")}
                 value={ip}
-                onChange={(e) => setIp(e.target.value)}
+                isRequired
+                onChange={setIp}
               />
-            </Field>
+            </Grid>
           </div>
         </fieldset>
-        <div className="flex justify-end gap-2 border-t pt-4">
+        <HStack
+          justify="end"
+          gap={2}
+          className="mt-6 border-t border-border pt-4"
+        >
           <Button
             type="button"
-            variant="outline"
-            disabled={create.isPending}
+            variant="secondary"
+            label={t("common.cancel")}
+            isDisabled={create.isPending}
             onClick={onClose}
+          />
+          <ActionButton
+            type="submit"
+            variant="primary"
+            busy={create.isPending}
+            icon={<AppIcon name="plus" />}
           >
-            {t("common.cancel")}
-          </Button>
-          <ActionButton type="submit" busy={create.isPending}>
             {t("common.save")}
           </ActionButton>
-        </div>
+        </HStack>
       </form>
     </EditorDialog>
   );

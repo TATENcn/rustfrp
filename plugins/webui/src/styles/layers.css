@@ -1,0 +1,4 @@
+/* Declared before any @import: bundlers hoist imports above inline CSS, so the
+   cascade order must live in its own file imported first (see Astryx
+   migration/migration-setup). */
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;

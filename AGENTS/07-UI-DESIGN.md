@@ -255,7 +255,7 @@ IP、端口、PID、版本号、SHA256、Token、配置文件、日志原文和 
 
 业务接口、模型、FRP 语义和 SQLite 约束不随 UI 框架迁移改变。
 
-## 九、shadcn/ui 全面重建设计（2026-10）
+## 九、shadcn/ui 全面重建设计（2026-10，已被第十节取代）
 
 用户明确要求清理旧前端并重新设计页面，同时使用成熟图表库。当前实现以本节为准：
 
@@ -265,3 +265,40 @@ IP、端口、PID、版本号、SHA256、Token、配置文件、日志原文和 
 - 指标改为 shadcn Chart + Recharts 3，具备坐标轴、图例、悬停信息、键盘访问及时间范围选择，取代手绘 SVG。
 - 系统页面划分运行状态、版本管理、导入导出；资源列表提供筛选、排序和分页。
 - 接口契约、认证、FRP 字段语义和中英文支持保持兼容。
+
+## 十、Astryx 组件体系与 frpc-desktop 布局（2026-11）
+
+用户要求改用 Meta 的 Astryx 组件库，并在布局上参考 frpc-desktop。当前实现以本节为准，第八、九节为历史记录。
+
+### 框架与主题
+
+- `@astryxdesign/core` 0.7.17 提供全部交互组件；`@astryxdesign/theme-neutral` 提供图标注册表与 Figtree 字体基座；应用代码不使用 StyleX，Astryx 以预编译 CSS/JS 发布，Vite 无额外构建插件。
+- 主题源为 `src/styles/theme.ts`：在 neutral 基础上用 `color.accent` 生成整套紫色强调色（浅色 `#7c3aed`，深色 `#a78bfa`）。`bun run theme` 生成 `src/styles/theme.css` 与 `src/styles/rustfrp.js`，应用导入构建产物并固定 `<html data-astryx-theme="rustfrp">`，避免运行时注入与首屏闪烁；`bun run check:theme` 防止产物漂移。
+- 浅色/深色/跟随系统仍由 `rustfrp-ui-preferences.mode` 持久化，`mode` 直接传给 Astryx `Theme`；浏览器 chrome 由 `data-theme` 驱动的 `color-scheme` 同步。
+- Astryx 内置文案通过 `InternationalizationProvider` 跟随 zh-CN/en，与现有 typed message map 并存。
+
+### 布局
+
+- `AppShell variant="elevated"` + `SideNav`：顶部品牌区（Logo + RustFRP/网络控制台），三组导航（工作空间 / 配置管理 / 运维管理），底部 CPU、内存、版本与主题 / 语言 / 退出图标栏；窄屏自动切换为 AppShell 内置抽屉导航。
+- 每个页面使用 `Page`（`src/components/common/page.tsx`）：单行标题 + 描述 + 右侧主操作，内容宽上限 1440，页面内边距走 Astryx spacing token。
+- 内容以 Section/Card 分层：仪表盘 KPI 与图表用 Card，进程、流量与分配用 Card + 列表/表格；数据表在窄屏内横向滚动，避免挤压列。
+
+### 组件映射
+
+| 旧（shadcn/ui） | 现在（Astryx） |
+|---|---|
+| Button / icon button | `Button` / `IconButton`（`ActionButton` 负责 busy → isLoading） |
+| Input / textarea | `TextInput` / `NumberInput` / `TextArea` / `FileInput` |
+| Select | `Selector`（`Choice` 封装隐藏标签的工具栏用法） |
+| Tabs | `TabList` + `Tab`（视图切换使用 `role="tablist"` + `panelId`） |
+| Table | `Table`（`DataTable` 封装排序、分页、空状态；`useTableSortable`） |
+| Dialog / AlertDialog | `Dialog` + `DialogHeader` / `AlertDialog` |
+| Badge / status | `Badge` / `StatusDot` |
+| Sonner toast | `useToast()` |
+| Card / Alert | `Card` / `Banner`（错误加载态同时带 `role="alert"`） |
+
+`src/components/ui/` 已删除；`components.json`、shadcn 语义变量与多条强调色配置一并移除。Tailwind CSS 4 仅保留布局工具类，颜色一律使用 Astryx token 桥（`text-secondary`、`bg-surface`、`border-border`），级联层顺序由 `src/styles/layers.css` 先导入声明。
+
+### 验证
+
+`bun run build` 依次执行图标检查、主题产物校验、`tsc --noEmit` 与 Vite 构建；`bun test` 覆盖格式化逻辑；Playwright `test:e2e` 覆盖登录、表单、批量创建、删除确认、筛排序、图表与移动端，`screenshots` 生成 `docs/images/webui-*.png` 文档截图。
