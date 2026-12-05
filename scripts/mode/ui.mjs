@@ -2,6 +2,7 @@
 // 颜色只影响 ANSI；排版、对齐、分组在无色与重定向下完全保留。
 // 机器输出只由显式 --json 触发。
 
+import * as fs from 'node:fs';
 import {configFile} from './config.mjs';
 
 export const commands = {
@@ -19,6 +20,22 @@ export const commands = {
 };
 
 const GROUPS = ['服务管理', '状态与排障', '维护', '项目任务'];
+
+/**
+ * 配置文件只有在被写入后才存在；不存在时管理器使用内置默认值。
+ * 面板必须如实反映这一点，否则会让人以为路径上真有一个可读的文件。
+ */
+function configLabel(file, exists) {
+  return exists ? file : `${file} · 不存在，使用内置默认值`;
+}
+
+function configFileExists() {
+  try {
+    return fs.statSync(configFile).isFile();
+  } catch {
+    return false;
+  }
+}
 
 const gib = bytes => {
   if (bytes == null) return '未获取';
@@ -182,7 +199,7 @@ export function renderer({
     section('诊断');
     row('项目目录', s.root);
     row('仓库标识', s.repoKey ? cyan(s.repoKey) : '未获取');
-    row('配置文件', s.configFile || configFile);
+    row('配置文件', configLabel(s.configFile || configFile, s.configExists));
     row('证书文件', s.cert);
     row('日志文件', s.log);
     rule();
@@ -197,7 +214,7 @@ export function renderer({
     title('RustFRP · 开发命令');
     row('用法', `${cyan('bun run mode:<命令>')} [参数]`);
     row('当前模式', 'local · 单一本机构建预览，无需选择');
-    row('配置文件', configFile);
+    row('配置文件', configLabel(configFile, configFileExists()));
     for (const group of GROUPS) {
       const entries = Object.entries(commands).filter(([, [category]]) => category === group);
       if (!entries.length) continue;

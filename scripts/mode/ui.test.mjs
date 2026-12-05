@@ -10,6 +10,7 @@ const base = {
   cert: '/tmp/cert.pem',
   log: '/tmp/service.log',
   configFile: '/workspace/repo/.local/mode.json',
+  configExists: false,
   storage: {
     usedPercent: 78.4,
     capacityBytes: 1e12,
@@ -72,6 +73,17 @@ test('semantic TTY colors, forced colors, and explicit JSON', () => {
   expect(render('status', {tty: true, env: {FORCE_COLOR: '0'}})).not.toContain('\x1b[');
   expect(JSON.parse(render('status', {json: true, env: {FORCE_COLOR: '1'}}))).toEqual(stopped);
   expect(JSON.parse(render('help', {json: true}))).toMatchObject({mode: 'local'});
+});
+
+test('status never presents a missing config file as an existing one', () => {
+  // 面板默认数据里的配置文件并不存在；必须写明使用的是内置默认值。
+  expect(render('status', {}, stopped)).toContain('不存在，使用内置默认值');
+  // 文件存在时只显示路径，不加任何附加说明。
+  const existing = render('status', {}, {...stopped, configExists: true});
+  expect(existing).toContain('/workspace/repo/.local/mode.json');
+  expect(existing).not.toContain('内置默认值');
+  // help 同样要区分，避免把未来的路径说成现有文件。
+  expect(render('help', {})).toContain('配置文件');
 });
 
 test('status distinguishes stopped, healthy, failed, and unverified states in words', () => {
