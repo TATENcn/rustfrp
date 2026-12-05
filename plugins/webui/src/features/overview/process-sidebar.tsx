@@ -17,7 +17,7 @@ export function ProcessSidebar({ processes }: { processes: ProcessInfo[] }) {
       <VStack gap={3}>
         <div className="flex items-start justify-between gap-2">
           <VStack gap={1}>
-            <Heading level={3}>{text("运行进程", "Processes")}</Heading>
+            <Heading level={3}>{text("实例状态", "Instance status")}</Heading>
             <Text type="supporting">
               {text("实例状态与最近异常。", "Instance health and recent failures.")}
             </Text>
@@ -63,7 +63,7 @@ export function ProcessSidebar({ processes }: { processes: ProcessInfo[] }) {
           </div>
         ) : (
           <Text color="secondary">
-            {text("暂无运行进程", "No processes yet")}
+            {text("暂无实例", "No instances yet")}
           </Text>
         )}
         <Text type="supporting">

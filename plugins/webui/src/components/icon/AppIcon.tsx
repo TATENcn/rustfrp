@@ -24,9 +24,11 @@ import {
   EllipsisVertical,
   Network,
   Palette,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
+  Rocket,
   Search,
   Server,
   Settings,
@@ -77,7 +79,8 @@ const icons = {
   trash: Trash2,
   upload: Upload,
   close: X,
-  bindings: Network,
+  bindings: Rocket,
+  edit: Pencil,
   certificates: ShieldCheck,
 };
 export type IconName = keyof typeof icons;

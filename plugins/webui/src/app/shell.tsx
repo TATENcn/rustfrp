@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@astryxdesign/core/AppShell";
@@ -70,9 +70,10 @@ function Navigation() {
   const client = useQueryClient();
   const prefs = usePreferences();
   const status = useStatus();
+  const [collapsed, setCollapsed] = useState(false);
   // Read the running daemon's version rather than hardcoding it: the build in
   // the window is whatever that daemon serves, so a literal here drifts on every
-  // release (v0.5.0 shipped a sidebar still claiming v0.4.0).
+  // release.
   const version = useQuery({
     queryKey: ["health"],
     queryFn: () => data(healthCheck()).then((health) => health.version),
@@ -84,47 +85,44 @@ function Navigation() {
     refetchInterval: 5000,
   });
   const latest = metrics.data?.resources.at(-1);
+  const memoryPercent =
+    latest && latest.system_memory_total_bytes
+      ? (latest.system_memory_used_bytes / latest.system_memory_total_bytes) *
+        100
+      : null;
 
   return (
     <SideNav
-      header={
-        <SideNavHeading
-          heading="RustFRP"
-          subheading={text("网络控制台", "Network console")}
-          headingHref="/"
-          icon={
-            <span
-              className="flex size-8 items-center justify-center rounded-lg"
-              style={{
-                backgroundColor: "var(--color-accent)",
-                color: "var(--color-on-accent)",
-              }}
-            >
-              <AppIcon name="proxies" size={18} />
-            </span>
-          }
-        />
-      }
+      header={<SideNavHeading heading="RustFRP" headingHref="/" />}
       footer={
-        <VStack gap={2} className="w-full">
-          <VStack gap={1}>
-            <HStack justify="between" gap={2}>
-              <Text type="supporting">CPU</Text>
-              <Text type="supporting">
-                {latest ? formatPercent(latest.system_cpu_percent, locale) : "—"}
-              </Text>
-            </HStack>
-            <HStack justify="between" gap={2}>
-              <Text type="supporting">{text("内存", "Memory")}</Text>
-              <Text type="supporting">
-                {latest
+        // The icon rail cannot hold text; meters would wrap outside the rail.
+        collapsed ? undefined : (
+          <VStack gap={2} className="w-full">
+            <Meter
+              label="CPU"
+              value={
+                latest ? formatPercent(latest.system_cpu_percent, locale) : "—"
+              }
+              percent={latest?.system_cpu_percent ?? 0}
+              color="var(--color-accent-muted)"
+            />
+            <Meter
+              label={text("内存", "Memory")}
+              value={`${
+                latest
                   ? formatBytes(latest.system_memory_used_bytes, locale)
-                  : "—"}
-              </Text>
-            </HStack>
+                  : "—"
+              }${
+                memoryPercent != null
+                  ? ` · ${formatPercent(memoryPercent, locale)}`
+                  : ""
+              }`}
+              percent={memoryPercent ?? 0}
+              color="var(--color-info-muted)"
+            />
+            <Text type="supporting">RustFRP v{version ?? "—"}</Text>
           </VStack>
-          <Text type="supporting">RustFRP v{version ?? "—"}</Text>
-        </VStack>
+        )
       }
       footerIcons={
         <HStack gap={1} align="center">
@@ -175,7 +173,7 @@ function Navigation() {
           )}
         </HStack>
       }
-      collapsible
+      collapsible={{ onCollapsedChange: setCollapsed }}
     >
       {sections.map((section) => (
         <SideNavSection
@@ -222,5 +220,51 @@ export default function Shell() {
         <Outlet />
       </Suspense>
     </AppShell>
+  );
+}
+
+/**
+ * Tiny meter for the sidebar footer. The label stays on the left; the bar
+ * itself is slim (6px) while its numeric value is centered over it in 10px
+ * text, so the number overhangs the track and reads on top of the soft fill.
+ */
+function Meter({
+  label,
+  value,
+  percent,
+  color,
+}: {
+  label: string;
+  value: string;
+  percent: number;
+  color: string;
+}) {
+  const width = Math.max(0, Math.min(100, percent));
+  return (
+    <div className="flex w-full items-center gap-2">
+      <span
+        className="w-8 shrink-0 text-[11px] font-medium"
+        style={{ color: "var(--color-text-secondary)" }}
+      >
+        {label}
+      </span>
+      <div className="relative h-3.5 min-w-0 flex-1">
+        <div
+          className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full"
+          style={{ backgroundColor: "var(--color-background-muted)" }}
+        >
+          <div
+            className="h-full rounded-full transition-[width] duration-500"
+            style={{ width: `${width}%`, backgroundColor: color }}
+          />
+        </div>
+        <span
+          className="absolute inset-0 flex items-center justify-center text-[10px] leading-none font-medium"
+          style={{ color: "var(--color-text-primary)" }}
+        >
+          {value}
+        </span>
+      </div>
+    </div>
   );
 }

@@ -9,7 +9,7 @@ import {
 } from "@/lib/fields";
 import type { Entity, EntityKind } from "@/lib/entities";
 import { ActionButton } from "@/components/common/action-button";
-import { Choice, ErrorState } from "@/components/common/page";
+import { ErrorState } from "@/components/common/page";
 import { AppIcon } from "@/components/icon/AppIcon";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -17,7 +17,7 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
-import { Section } from "@astryxdesign/core/Section";
+import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -62,7 +62,7 @@ const chinese: Record<string, string> = {
   server_user: "服务用户",
   bind_addr: "绑定地址",
   bind_port: "绑定端口",
-  profile_id: "服务器配置",
+  profile_id: "FRPS 配置",
   enabled: "启用",
   oidc_client_id: "OIDC 客户端 ID",
   oidc_client_secret: "OIDC 客户端密钥",
@@ -88,7 +88,7 @@ const chinese: Record<string, string> = {
   keep_tunnel_open: "保持隧道常开",
   max_retries_an_hour: "每小时最大重试",
   min_retry_interval: "最小重试间隔（秒）",
-  fallback_to: "回退访问者",
+  fallback_to: "回退 Visitor",
   fallback_timeout_ms: "回退超时（毫秒）",
   bandwidth_limit: "带宽限制",
   bandwidth_limit_mode: "限速位置",
@@ -305,12 +305,7 @@ export function ResourceEditor({
           />
         )}
         {sections.map((section) => (
-          <Section
-            key={section.title}
-            dividers={["top"]}
-            paddingInline={0}
-            paddingBlock={5}
-          >
+          <div key={section.title} className="border-t border-border pt-5">
             <VStack gap={4}>
               <VStack gap={1}>
                 <Heading level={3}>{section.title}</Heading>
@@ -363,10 +358,10 @@ export function ResourceEditor({
                 </Card>
               )}
             </VStack>
-          </Section>
+          </div>
         ))}
         {kind === "proxies" && (
-          <Section dividers={["top"]} paddingInline={0} paddingBlock={5}>
+          <div className="border-t border-border pt-5">
             <VStack gap={4}>
               <VStack gap={1}>
                 <Heading level={3}>
@@ -395,12 +390,13 @@ export function ResourceEditor({
                 onChange={(next) => update("plugin_config", next)}
               />
             </VStack>
-          </Section>
+          </div>
         )}
         <HStack
           justify="end"
           gap={2}
-          className="border-t border-border pt-4"
+          className="sticky bottom-0 z-10 border-t border-border pt-4 pb-1"
+          style={{ backgroundColor: "var(--color-background-surface)" }}
         >
           <Button
             type="button"
@@ -440,14 +436,16 @@ function SelectorField({
   disabled?: boolean;
 }) {
   return (
-    <Choice
+    <Selector
       label={label}
-      value={value}
-      options={options}
+      value={String(value)}
+      options={options.map((option) => ({
+        value: String(option.value),
+        label: option.label,
+      }))}
       onChange={onChange}
-      disabled={disabled}
-      placeholder={label}
-      required={required}
+      isRequired={required}
+      isDisabled={disabled}
     />
   );
 }

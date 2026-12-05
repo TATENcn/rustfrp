@@ -71,17 +71,17 @@ export default function Overview() {
       label: text("运行中的实例", "Active instances"),
       value: String(status.data?.active_frpc_instances ?? "—"),
       hint: text(
-        `共 ${status.data?.total_profiles ?? 0} 个服务器配置`,
-        `Across ${status.data?.total_profiles ?? 0} profiles`,
+        `共 ${status.data?.total_profiles ?? 0} 个实例`,
+        `Across ${status.data?.total_profiles ?? 0} instances`,
       ),
       icon: "activity",
     },
     {
-      label: text("代理规则", "Proxy rules"),
+      label: text("代理", "Proxies"),
       value: String(status.data?.total_proxies ?? "—"),
       hint: text(
-        `${status.data?.total_bindings ?? 0} 条分配关系`,
-        `${status.data?.total_bindings ?? 0} assignments configured`,
+        `${status.data?.total_bindings ?? 0} 条代理启用`,
+        `${status.data?.total_bindings ?? 0} proxy links`,
       ),
       icon: "proxies",
     },
@@ -145,7 +145,7 @@ export default function Overview() {
         <>
           <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
             <aside
-              aria-label={text("运行进程", "Processes")}
+              aria-label={text("实例状态", "Instance status")}
               className="min-w-0 xl:order-last xl:sticky xl:top-6"
             >
               <ProcessSidebar processes={status.data?.processes ?? []} />

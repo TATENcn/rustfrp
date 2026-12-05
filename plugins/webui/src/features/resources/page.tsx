@@ -124,7 +124,7 @@ export default function Resources({ kind }: { kind: EntityKind }) {
         key: "endpoint",
         title: text("服务器地址", "Server address"),
         cell: (row) => (
-          <code className="text-xs">
+          <code className="text-sm">
             {(row as FrpsProfile).server_addr}:
             {(row as FrpsProfile).server_port}
           </code>
@@ -151,7 +151,7 @@ export default function Resources({ kind }: { kind: EntityKind }) {
         key: "local",
         title: text("本地地址", "Local address"),
         cell: (row) => (
-          <code className="text-xs">
+          <code className="text-sm">
             {(row as LocalProxy).local_ip}:{(row as LocalProxy).local_port}
           </code>
         ),
@@ -160,7 +160,7 @@ export default function Resources({ kind }: { kind: EntityKind }) {
         key: "remote",
         title: t("proxy.remotePort"),
         cell: (row) => (
-          <span className="font-mono text-xs">
+          <span className="font-mono text-sm">
             {(row as LocalProxy).remote_port ?? "—"}
           </span>
         ),
@@ -226,7 +226,7 @@ export default function Resources({ kind }: { kind: EntityKind }) {
         key: "bind",
         title: text("绑定地址", "Bind address"),
         cell: (row) => (
-          <code className="text-xs">
+          <code className="text-sm">
             {(row as LocalVisitor).bind_addr}:{(row as LocalVisitor).bind_port}
           </code>
         ),
@@ -277,13 +277,13 @@ export default function Resources({ kind }: { kind: EntityKind }) {
   const description =
     kind === "profiles"
       ? text(
-          "管理 FRP 服务端连接及认证方式。",
-          "Manage server endpoints and authentication.",
+          "管理 frps 服务端连接及认证方式。",
+          "Manage frps endpoints and authentication.",
         )
       : kind === "proxies"
         ? text(
-            "定义本地服务，并通过分配关系将其发布到服务器。",
-            "Define local services, then assign them to a server.",
+            "定义本地服务，并通过实例将其发布到服务器。",
+            "Define local services and publish them through an instance.",
           )
         : text(
             "通过安全隧道连接其他用户共享的服务。",

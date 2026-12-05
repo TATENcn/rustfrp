@@ -1,6 +1,30 @@
 # Changelog
 
-## [Unreleased]
+## [0.7.1] - 2026-12-05
+
+### Fixed
+
+- The resource editor scrolls inside its dialog, keeps Save pinned, and shows
+  labels on select fields. A 0.7.0 form taller than the viewport clipped the
+  Save and Cancel buttons, and a select with a value lost its only label
+  because it was rendered as the field's placeholder.
+
+### Changed
+
+- Console wording follows the instance model: 「FRPS 配置」/「代理」/「实例」,
+  with Visitors kept as the English term. The sidebar lists FRPS config,
+  proxies, then instances, and uses a rocket for instances.
+- The sidebar heading is plain bold 「RustFRP」 (no logo or subtitle); the menu
+  keeps its original left-aligned rows. The footer shows CPU and memory as slim,
+  softly colored meters with the value centered on the bar, plus the version.
+  Collapsing the rail hides them instead of wrapping the text outside it.
+- Instances now render as frpc-desktop-style cards: status badge, start/stop,
+  server and enabled-proxy counts, and a footer with configure, edit, logs and
+  delete. The instance log link selects the profile on the Logs page.
+- FRP downloads show the install action on the version row and replace the long
+  archive URL with a small 「下载链接」 link.
+- Empty states keep one larger line and drop the icon and helper sentence.
+- Cards use 20px inner padding.
 
 ## [0.7.0] - 2026-12-01
 

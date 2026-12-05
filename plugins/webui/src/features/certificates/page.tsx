@@ -338,10 +338,6 @@ export default function Certificates() {
         <VStack gap={4}>
           <EmptyState
             title={text("还没有证书", "No certificates yet")}
-            description={text(
-              "粘贴 PEM、引用本机路径，或直接配置推送 / 自动拉取。",
-              "Paste PEM, reference a local path, or configure push / automatic pull.",
-            )}
           />
           {/* A channel whose first fetch failed used to leave this page looking
               untouched, which reads as "my configuration was not saved". */}
@@ -541,7 +537,7 @@ function BindDialog({
         {candidates.length === 0 ? (
           <Text color="secondary">
             {text(
-              "没有可用的代理。请先在代理规则中添加 https2http / https2https / tls2raw 插件与证书路径。",
+              "没有可用的代理。请先在代理中添加 https2http / https2https / tls2raw 插件与证书路径。",
               "No eligible proxy. Add an https2http / https2https / tls2raw plugin with certificate paths first.",
             )}
           </Text>

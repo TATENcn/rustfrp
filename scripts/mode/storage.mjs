@@ -490,7 +490,7 @@ export function create({root, dir}) {
 export const storage = create({root: runtime.root, dir: runtime.dir});
 
 /** status 面板数据：运行状态 + 配置路径 + 存储摘要。 */
-export async function statusPayload({config: cfg = config.load()} = {}) {
+export async function statusPayload({config: cfg = config.load(), configFile = config.configFile} = {}) {
   const running = await runtime.status();
   let summaryValue;
   try {
@@ -498,5 +498,13 @@ export async function statusPayload({config: cfg = config.load()} = {}) {
   } catch (e) {
     summaryValue = {usedPercent: null, cacheBytes: null, budgetBytes: null, levelLabel: '未获取', policyText: e.message, lastRun: null, suggestClean: false};
   }
-  return {...running, configFile: config.configFile, storage: summaryValue};
+  // 配置文件由管理器在首次写入时才创建；这里如实上报它此刻是否存在。
+  const configExists = (() => {
+    try {
+      return fs.statSync(configFile).isFile();
+    } catch {
+      return false;
+    }
+  })();
+  return {...running, configFile, configExists, storage: summaryValue};
 }

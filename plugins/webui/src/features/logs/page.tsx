@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useToast } from "@astryxdesign/core/Toast";
@@ -18,8 +19,9 @@ import { Choice, ErrorState, Page } from "@/components/common/page";
 export default function Logs() {
   const { t, text, locale } = useI18n(),
     profiles = useProfiles();
+  const [params] = useSearchParams();
   const showToast = useToast();
-  const [profile, setProfile] = useState(""),
+  const [profile, setProfile] = useState(params.get("profile") ?? ""),
     [stream, setStream] = useState("combined"),
     [lines, setLines] = useState("200"),
     [search, setSearch] = useState(""),

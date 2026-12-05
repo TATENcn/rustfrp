@@ -359,12 +359,12 @@ test("assignment and start/stop actions use the profile runtime APIs", async ({
   const { writes } = await fixture(page);
   await page.goto("/#/bindings");
   await page
-    .getByRole("button", { name: "Start configuration", exact: true })
+    .getByRole("button", { name: "Start", exact: true })
     .click();
   await expect(
-    page.getByRole("button", { name: "Stop configuration", exact: true }),
+    page.getByRole("button", { name: "Disconnect", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: /Configure.*Edge server/ }).click();
+  await page.getByRole("button", { name: /Configure proxies/ }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("checkbox").uncheck();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -373,10 +373,10 @@ test("assignment and start/stop actions use the profile runtime APIs", async ({
     proxy_ids: [],
   });
   await page
-    .getByRole("button", { name: "Stop configuration", exact: true })
+    .getByRole("button", { name: "Disconnect", exact: true })
     .click();
   await expect(
-    page.getByRole("button", { name: "Start configuration", exact: true }),
+    page.getByRole("button", { name: "Start", exact: true }),
   ).toBeDisabled();
 });
 test("logs support stream filters, ANSI colors and escaped HTML", async ({
@@ -457,12 +457,32 @@ test("theme, language, sidebar and responsive navigation remain available", asyn
   await page.getByRole("button", { name: "打开导航" }).click();
   await page
     .getByRole("dialog")
-    .getByRole("link", { name: "代理规则", exact: true })
+    .getByRole("link", { name: "代理", exact: true })
     .click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 390);
   await page.screenshot({
     path: "test-results/mobile-proxies.png",
+    fullPage: true,
+  });
+});
+test("sidebar meters hide when collapsed", async ({ page }) => {
+  await fixture(page);
+  await page.goto("/");
+  const sidebar = page.locator(".astryx-side-nav:visible").first();
+  await expect(sidebar.getByText("CPU", { exact: true })).toBeVisible();
+  await expect(sidebar.getByText("Memory", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Collapse sidebar", exact: true })
+    .click();
+  // The icon rail has no room for the meters; they must not wrap outside it.
+  await expect
+    .poll(async () => (await sidebar.boundingBox())?.width ?? 0)
+    .toBeLessThan(120);
+  await expect(sidebar.getByText("CPU", { exact: true })).toHaveCount(0);
+  await expect(sidebar.getByText("Memory", { exact: true })).toHaveCount(0);
+  await page.screenshot({
+    path: "test-results/sidebar-collapsed.png",
     fullPage: true,
   });
 });
@@ -473,7 +493,7 @@ test("API failures show a retry state without hiding previous data", async ({
   await page.goto("/");
   await expect(
     page
-      .getByRole("complementary", { name: "Processes", exact: true })
+      .getByRole("complementary", { name: "Instance status", exact: true })
       .getByText("Edge server", { exact: true }),
   ).toBeVisible();
   // Status is requested with the selected environment: ?environment_id=<id>.
@@ -490,7 +510,7 @@ test("API failures show a retry state without hiding previous data", async ({
   );
   await expect(
     page
-      .getByRole("complementary", { name: "Processes", exact: true })
+      .getByRole("complementary", { name: "Instance status", exact: true })
       .getByText("Edge server", { exact: true }),
   ).toBeVisible();
 });

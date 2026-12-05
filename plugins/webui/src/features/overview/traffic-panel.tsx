@@ -313,27 +313,10 @@ export function TrafficPanel({
           />
         ) : (
           <EmptyState
-            icon="activity"
             title={
               scope === "host"
                 ? text("暂无网卡采样", "No interface samples")
                 : title
-            }
-            description={
-              collecting.length
-                ? text(
-                    "首个采样作为基线，下一次采样后显示速率；也可扩大时间范围。",
-                    "The first sample establishes a baseline. Rates appear with the next sample; you can also widen the time range.",
-                  )
-                : unavailable
-                  ? text(
-                      "自动采集需要 Linux TCP 诊断接口；不支持的平台不会显示虚假的零流量。",
-                      "Automatic collection requires Linux TCP diagnostics. Unsupported systems do not report false zero traffic.",
-                    )
-                  : text(
-                      "请检查代理分配页的连接状态。",
-                      "Check connection status on the assignments page.",
-                    )
             }
           >
             {!collecting.length && (

@@ -81,14 +81,7 @@ export function MetricsChart({
   const series = bucketAverages(points);
   if (!points.length)
     return (
-      <EmptyState
-        icon="activity"
-        title={text("等待指标数据", "Waiting for metrics")}
-        description={text(
-          "收到采样后，将自动显示趋势。",
-          "Trends will appear as samples arrive.",
-        )}
-      />
+      <EmptyState title={text("等待指标数据", "Waiting for metrics")} />
     );
   const span = series.at(-1)!.timestamp - series[0]!.timestamp;
   return (
