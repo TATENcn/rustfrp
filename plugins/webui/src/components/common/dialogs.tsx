@@ -27,7 +27,7 @@ export function EditorDialog({
         if (!next) onClose();
       }}
       width={width}
-      maxHeight="90dvh"
+      maxHeight="92dvh"
       purpose="form"
       padding={6}
       aria-busy={busy}
@@ -37,7 +37,15 @@ export function EditorDialog({
         subtitle={description}
         onOpenChange={() => onClose()}
       />
-      {children}
+      {/* Long forms (the resource editor runs past the viewport) need their own
+          scroll region; the dialog clips at maxHeight and the modal locks page
+          scrolling, so without this the submit buttons are unreachable. */}
+      <div
+        className="overflow-y-auto overscroll-contain"
+        style={{ maxHeight: "calc(92dvh - 168px)" }}
+      >
+        {children}
+      </div>
     </Dialog>
   );
 }

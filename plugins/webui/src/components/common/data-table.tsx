@@ -85,13 +85,7 @@ export function DataTable<T>({
             textOverflow="wrap"
             plugins={{ sort: sortPlugin }}
             emptyState={
-              <EmptyState
-                title={text("没有匹配的记录", "No records found")}
-                description={text(
-                  "添加一条记录，或尝试调整筛选条件。",
-                  "Create a record or try changing your filters.",
-                )}
-              />
+              <EmptyState title={text("没有匹配的记录", "No records found")} />
             }
           />
         </div>

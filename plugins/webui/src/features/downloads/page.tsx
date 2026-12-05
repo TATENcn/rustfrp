@@ -106,7 +106,7 @@ function InstallControls({
         )
       : undefined;
     return (
-      <VStack gap={1} className="w-full">
+      <VStack gap={1} className="w-44">
         <ProgressBar
           label={text("下载进度", "Download progress")}
           isLabelHidden
@@ -127,7 +127,7 @@ function InstallControls({
     );
   }
   return (
-    <VStack gap={1} className="w-full">
+    <VStack gap={1}>
       {task?.status === "failed" && (
         <Text type="supporting" color="primary">
           {task.error}
@@ -465,12 +465,7 @@ export default function Downloads() {
         <PageLoading />
       ) : rows.length === 0 ? (
         <EmptyState
-          icon="download"
           title={text("暂无可用版本", "No versions available")}
-          description={text(
-            "无法获取发布列表，请检查网络后重试。",
-            "The release list could not be loaded. Check the network and retry.",
-          )}
         />
       ) : view === "cards" ? (
         <Grid columns={{ minWidth: 320 }} gap={3}>
@@ -478,23 +473,28 @@ export default function Downloads() {
             const link = links.get(row.version);
             return (
               <Card key={row.version}>
-                <VStack gap={2}>
-                  <HStack justify="between" align="start" gap={2} wrap="wrap">
-                    <VStack gap={1}>
+                <HStack justify="between" align="start" gap={4}>
+                  <VStack gap={2} className="min-w-0">
+                    <HStack gap={2} align="center" wrap="wrap">
                       <Heading level={2}>
                         <span className="font-mono">v{row.version}</span>
                       </Heading>
                       <VersionBadges row={row} />
-                    </VStack>
-                    {controls(row)}
-                  </HStack>
-                  <ReleaseMeta row={row} />
-                  {link && (
-                    <Link href={link} isExternalLink type="supporting">
-                      <span className="font-mono">{link}</span>
-                    </Link>
-                  )}
-                </VStack>
+                    </HStack>
+                    <ReleaseMeta row={row} />
+                    {link && (
+                      <Link
+                        href={link}
+                        isExternalLink
+                        type="supporting"
+                        tooltip={link}
+                      >
+                        {text("下载链接", "Download link")}
+                      </Link>
+                    )}
+                  </VStack>
+                  <div className="shrink-0">{controls(row)}</div>
+                </HStack>
               </Card>
             );
           })}
@@ -552,10 +552,13 @@ export default function Downloads() {
               cell: (row) => {
                 const link = links.get(row.version);
                 return link ? (
-                  <Link href={link} isExternalLink type="supporting">
-                    <span className="block max-w-80 truncate font-mono">
-                      {link}
-                    </span>
+                  <Link
+                    href={link}
+                    isExternalLink
+                    type="supporting"
+                    tooltip={link}
+                  >
+                    {text("打开", "Open")}
                   </Link>
                 ) : (
                   "—"

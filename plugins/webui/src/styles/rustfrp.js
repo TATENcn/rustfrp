@@ -217,7 +217,8 @@ export const rustfrpTheme = {
     "--shadow-inset-warning": "inset 0px 0px 0px 2px #f8d36a4D",
     "--shadow-inset-error": "inset 0px 0px 0px 2px #de47454D",
     "--color-background-inverted": "light-dark(#1D1A21, #FDFBFF)",
-    "--color-track": "light-dark(#AFA9B6, #494551)"
+    "--color-track": "light-dark(#AFA9B6, #494551)",
+    "--astryx-card-padding": "var(--spacing-5)"
   },
   localTokens: {
     "--astryx-theme-neutral-color-status-fill-accent": "light-dark(#0074e2, #6d9cfe)"

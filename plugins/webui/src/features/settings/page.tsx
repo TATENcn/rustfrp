@@ -117,13 +117,13 @@ export default function Settings() {
                     ? formatDuration(status.data.uptime_secs, locale)
                     : "—"}
                 </MetadataListItem>
-                <MetadataListItem label={text("服务器", "Profiles")}>
+                <MetadataListItem label={text("FRPS 配置", "FRPS configs")}>
                   {status.data?.total_profiles ?? "—"}
                 </MetadataListItem>
-                <MetadataListItem label={text("代理规则", "Proxies")}>
+                <MetadataListItem label={text("代理", "Proxies")}>
                   {status.data?.total_proxies ?? "—"}
                 </MetadataListItem>
-                <MetadataListItem label={text("访问者", "Visitors")}>
+                <MetadataListItem label="Visitors">
                   {status.data?.total_visitors ?? "—"}
                 </MetadataListItem>
               </MetadataList>

@@ -1,11 +1,9 @@
 import type { ReactNode } from "react";
 import { useI18n } from "@/i18n";
 import { extractApiError } from "@/api/errors";
-import { AppIcon, type IconName } from "@/components/icon/AppIcon";
 import { ActionButton } from "@/components/common/action-button";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { EmptyState as AstryxEmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -105,31 +103,25 @@ export function ErrorState({
   );
 }
 
+/**
+ * Empty states stay to one large line: the icon and explanatory sentence made
+ * small tables and filtered lists look busier than the data they replaced.
+ */
 export function EmptyState({
   title,
-  description,
-  icon = "proxies",
   children,
 }: {
   title?: string;
-  description?: string;
-  icon?: IconName;
   children?: ReactNode;
 }) {
   const { text } = useI18n();
   return (
-    <AstryxEmptyState
-      icon={<AppIcon name={icon} size={28} />}
-      title={title ?? text("暂无数据", "No data yet")}
-      description={
-        description ??
-        text(
-          "添加配置后，相关数据会显示在这里。",
-          "Your data will appear here when it is available.",
-        )
-      }
-      actions={children}
-    />
+    <VStack gap={4} align="center" padding={8}>
+      <Text size="xl" weight="semibold" justify="center" display="block">
+        {title ?? text("暂无数据", "No data yet")}
+      </Text>
+      {children ? <HStack gap={2}>{children}</HStack> : null}
+    </VStack>
   );
 }
 

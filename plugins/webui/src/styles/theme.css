@@ -296,6 +296,7 @@
     --shadow-inset-error: inset 0px 0px 0px 2px #de47454D;
     --color-background-inverted: light-dark(#1D1A21, #FDFBFF);
     --color-track: light-dark(#AFA9B6, #494551);
+    --astryx-card-padding: var(--spacing-5);
     --color-icon-info: var(--color-text-info);
     --color-icon-success: var(--color-text-success);
     --color-icon-warning: var(--color-text-warning);
