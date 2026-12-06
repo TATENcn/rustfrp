@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 /// 当前最新的 schema 版本
-const LATEST_VERSION: i32 = 24;
+const LATEST_VERSION: i32 = 26;
 
 /// 运行所有待执行的迁移
 ///
@@ -107,6 +107,8 @@ fn apply_migration(conn: &Connection, version: i32) -> Result<()> {
         22 => migrate_v22(&tx)?,
         23 => migrate_v23(&tx)?,
         24 => migrate_v24(&tx)?,
+        25 => migrate_v25(&tx)?,
+        26 => migrate_v26(&tx)?,
         _ => {
             return Err(ClientError::DatabaseMigration(format!(
                 "Unknown migration version: {version}"
@@ -1438,6 +1440,58 @@ fn migrate_v24(tx: &rusqlite::Transaction) -> Result<()> {
     tx.execute_batch("DROP TABLE IF EXISTS environment;")
         .map_err(|e| ClientError::DatabaseMigration(format!("Failed to drop environment: {e}")))?;
     tracing::info!("V24 Migration: remove deployment environments");
+    Ok(())
+}
+
+/// V25: an operator note on a certificate placeholder.
+///
+/// The domain identifies the certificate and the material owns the rest; a note
+/// is the only free-form field that is safe to edit without reissuing anything.
+fn migrate_v25(tx: &rusqlite::Transaction) -> Result<()> {
+    tx.execute(
+        "ALTER TABLE certificate ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+        [],
+    )
+    .map_err(|e| ClientError::DatabaseMigration(format!("Failed to add certificate.note: {e}")))?;
+    tracing::info!("V25 Migration: add certificate note");
+    Ok(())
+}
+
+/// V26: reusable Certd connection configurations.
+///
+/// A connection (base URL + key id/secret) is configured once. A certificate
+/// attaches a channel that snapshots the connection and adds its target domain,
+/// so certificate identity and update plumbing no longer share a row.
+fn migrate_v26(tx: &rusqlite::Transaction) -> Result<()> {
+    tx.execute(
+        "CREATE TABLE IF NOT EXISTS certd_config (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            tenant_id  TEXT    NOT NULL DEFAULT 'default',
+            name       TEXT    NOT NULL,
+            base_url   TEXT    NOT NULL,
+            enc_secret BLOB    NOT NULL,
+            enabled    INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT    NOT NULL,
+            updated_at TEXT    NOT NULL
+        )",
+        [],
+    )
+    .map_err(|e| ClientError::DatabaseMigration(format!("Failed to create certd_config: {e}")))?;
+    tx.execute(
+        "CREATE INDEX IF NOT EXISTS idx_certd_config_tenant ON certd_config (tenant_id)",
+        [],
+    )
+    .map_err(|e| ClientError::DatabaseMigration(format!("Failed to index certd_config: {e}")))?;
+    tx.execute(
+        "ALTER TABLE certificate_source ADD COLUMN certd_config_id INTEGER",
+        [],
+    )
+    .map_err(|e| {
+        ClientError::DatabaseMigration(format!(
+            "Failed to add certificate_source.certd_config_id: {e}"
+        ))
+    })?;
+    tracing::info!("V26 Migration: decouple Certd configurations from certificates");
     Ok(())
 }
 

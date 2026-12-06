@@ -5,6 +5,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/HStack";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/api/client";
 import type { FrpsProfile, LocalProxy, LocalVisitor } from "@/api/types";
@@ -51,7 +52,10 @@ export default function Resources({ kind }: { kind: EntityKind }) {
     [protocol, setProtocol] = useState("all"),
     [editing, setEditing] = useState<Entity | null>(null),
     [deleting, setDeleting] = useState<Entity | null>(null),
-    [batch, setBatch] = useState(false);
+    [batch, setBatch] = useState(false),
+    [selected, setSelected] = useState<string[]>([]),
+    [selecting, setSelecting] = useState(false),
+    [bulkDeleting, setBulkDeleting] = useState(false);
   const singular =
     kind === "profiles" ? "profile" : kind === "proxies" ? "proxy" : "visitor";
   const defaults = () =>
@@ -85,7 +89,23 @@ export default function Resources({ kind }: { kind: EntityKind }) {
   const remove = useAction(
     (value: Entity) => command(apiDelete(`/${kind}/${value.id}`)),
     text("删除成功", "Deleted"),
-    () => setDeleting(null),
+    (value) => {
+      setDeleting(null);
+      setSelected((old) =>
+        old.filter((key) => key !== String(value.id)),
+      );
+    },
+  );
+  const bulkRemove = useAction(
+    async () => {
+      for (const key of selected) await command(apiDelete(`/${kind}/${key}`));
+    },
+    text(`已删除 ${selected.length} 项`, `Deleted ${selected.length}`),
+    () => {
+      setBulkDeleting(false);
+      setSelected([]);
+      setSelecting(false);
+    },
   );
   const getProtocol = (row: Entity) =>
     "transport_protocol" in row
@@ -186,10 +206,11 @@ export default function Resources({ kind }: { kind: EntityKind }) {
         key: "mapped",
         title: text("映射地址", "Mapped address"),
         cell: (row) => (
-          <Button
+          <IconButton
             variant="ghost"
             size="sm"
             label={text("复制地址", "Copy addresses")}
+            tooltip={text("复制地址", "Copy addresses")}
             icon={<AppIcon name="copy" />}
             onClick={async () => {
               const addresses = mappedAddresses(
@@ -253,51 +274,47 @@ export default function Resources({ kind }: { kind: EntityKind }) {
         ),
       },
     );
-  columns.push({
-    key: "actions",
-    title: t("common.actions"),
-    align: "end",
-    cell: (row) => (
-      <HStack gap={1} justify="end">
-        <Button
-          variant="ghost"
-          size="sm"
-          label={t("common.edit")}
-          onClick={() => setEditing(row)}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          label={t("common.delete")}
-          onClick={() => setDeleting(row)}
-        />
-      </HStack>
-    ),
-  });
-  const description =
-    kind === "profiles"
-      ? text(
-          "管理 frps 服务端连接及认证方式。",
-          "Manage frps endpoints and authentication.",
-        )
-      : kind === "proxies"
-        ? text(
-            "定义本地服务，并通过实例将其发布到服务器。",
-            "Define local services and publish them through an instance.",
-          )
-        : text(
-            "通过安全隧道连接其他用户共享的服务。",
-            "Connect to shared services through secure tunnels.",
-          );
+  if (!selecting)
+    columns.push({
+      key: "actions",
+      title: t("common.actions"),
+      align: "end",
+      cell: (row) => (
+        <HStack gap={1} justify="end">
+          <Button
+            variant="ghost"
+            size="sm"
+            label={t("common.edit")}
+            onClick={() => setEditing(row)}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            label={t("common.delete")}
+            onClick={() => setDeleting(row)}
+          />
+        </HStack>
+      ),
+    });
   const protocols = [
     ...new Set((query.data ?? []).map(getProtocol)),
   ].sort();
   return (
     <Page
       title={t(`nav.${kind}`)}
-      description={description}
       actions={
         <>
+          {selecting && selected.length > 0 && (
+            <Button
+              variant="destructive"
+              label={text(
+                `批量删除（${selected.length}）`,
+                `Delete ${selected.length}`,
+              )}
+              icon={<AppIcon name="trash" />}
+              onClick={() => setBulkDeleting(true)}
+            />
+          )}
           {kind === "proxies" && (
             <Button
               variant="secondary"
@@ -336,12 +353,18 @@ export default function Resources({ kind }: { kind: EntityKind }) {
           startIcon={<AppIcon name="search" />}
           placeholder={text("搜索名称或地址…", "Search by name or address…")}
           value={search}
-          onChange={setSearch}
+          onChange={(value) => {
+            setSearch(value);
+            setSelected([]);
+          }}
         />
         <Choice
           label={text("协议筛选", "Filter protocol")}
           value={protocol}
-          onChange={setProtocol}
+          onChange={(value) => {
+            setProtocol(value);
+            setSelected([]);
+          }}
           width={144}
           options={[
             { value: "all", label: text("所有协议", "All protocols") },
@@ -350,6 +373,15 @@ export default function Resources({ kind }: { kind: EntityKind }) {
               label: value.toUpperCase(),
             })),
           ]}
+        />
+        <Button
+          variant={selecting ? "primary" : "secondary"}
+          label={selecting ? text("完成", "Done") : text("多选", "Select")}
+          icon={<AppIcon name="check" />}
+          onClick={() => {
+            if (selecting) setSelected([]);
+            setSelecting(!selecting);
+          }}
         />
         {(search || protocol !== "all") && (
           <Button
@@ -372,6 +404,9 @@ export default function Resources({ kind }: { kind: EntityKind }) {
           rows={rows}
           columns={columns}
           rowKey={(row) => row.id!}
+          selection={
+            selecting ? { selected, onChange: setSelected } : undefined
+          }
         />
       )}
       {route && route !== "new" && !query.isPending && !entity && (
@@ -380,7 +415,7 @@ export default function Resources({ kind }: { kind: EntityKind }) {
       <EditorDialog
         open={!!entity}
         title={t(`${singular}.${entity?.id ? "edit" : "create"}`)}
-        description={description}
+        description=""
         onClose={close}
         busy={save.isPending}
       >
@@ -404,6 +439,17 @@ export default function Resources({ kind }: { kind: EntityKind }) {
         busy={remove.isPending}
         onClose={() => setDeleting(null)}
         onConfirm={() => deleting && remove.mutate(deleting)}
+      />
+      <DeleteDialog
+        open={bulkDeleting}
+        title={text("批量删除", "Delete selected")}
+        description={text(
+          `确定删除选中的 ${selected.length} 项吗？此操作不可撤销。`,
+          `Delete ${selected.length} selected item${selected.length > 1 ? "s" : ""}? This cannot be undone.`,
+        )}
+        busy={bulkRemove.isPending}
+        onClose={() => setBulkDeleting(false)}
+        onConfirm={() => bulkRemove.mutate()}
       />
       {batch && (
         <BatchDialog

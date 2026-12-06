@@ -89,6 +89,8 @@ pub struct Certificate {
     pub id: i64,
     pub tenant_id: String,
     pub primary_domain: String,
+    /// Free-form operator note. Safe to edit without touching material.
+    pub note: String,
     pub sans: Vec<String>,
     pub issuer: String,
     pub serial: String,

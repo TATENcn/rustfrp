@@ -14,7 +14,10 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
 
-use rustfrp_client::db::cert_ingest::{CertificateSource, CreatedSource, SourceInput, SourceKind};
+use rustfrp_client::db::cert_ingest::{
+    CertdConfig, CertdConfigInput, CertificateSource, CreatedSource, SourceInput, SourceKind,
+    SourceUpdate,
+};
 
 use super::auth::AuthIdentity;
 use super::response::{api_error, ApiResponse};
@@ -43,6 +46,85 @@ pub async fn list(
     Ok(Json(ApiResponse::ok_list(sources, count)))
 }
 
+pub async fn list_certd_configs(
+    State(state): State<ApiState>,
+    Extension(identity): Extension<AuthIdentity>,
+) -> Result<Json<ApiResponse<Vec<CertdConfig>>>, ApiErrorResponse> {
+    let configs = state
+        .db
+        .list_certd_configs(&identity.tenant)
+        .await
+        .map_err(api_error)?;
+    Ok(Json(ApiResponse::ok_list(configs.clone(), configs.len())))
+}
+
+pub async fn create_certd_config(
+    State(state): State<ApiState>,
+    Extension(identity): Extension<AuthIdentity>,
+    Json(input): Json<CertdConfigInput>,
+) -> Result<(StatusCode, Json<ApiResponse<CertdConfig>>), ApiErrorResponse> {
+    let config = state
+        .db
+        .create_certd_config(&identity.tenant, input)
+        .await
+        .map_err(api_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::ok(config))))
+}
+
+pub async fn update_certd_config(
+    State(state): State<ApiState>,
+    Extension(identity): Extension<AuthIdentity>,
+    Path(id): Path<i64>,
+    Json(input): Json<CertdConfigInput>,
+) -> Result<Json<ApiResponse<CertdConfig>>, ApiErrorResponse> {
+    let config = state
+        .db
+        .update_certd_config(id, &identity.tenant, input)
+        .await
+        .map_err(api_error)?;
+    Ok(Json(ApiResponse::ok(config)))
+}
+
+pub async fn delete_certd_config(
+    State(state): State<ApiState>,
+    Extension(identity): Extension<AuthIdentity>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiErrorResponse> {
+    state
+        .db
+        .delete_certd_config(id, &identity.tenant)
+        .await
+        .map_err(api_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CertdChannelRequest {
+    #[serde(default)]
+    pub certificate_id: Option<i64>,
+    #[serde(default)]
+    pub domain: Option<String>,
+}
+
+pub async fn create_certd_channel(
+    State(state): State<ApiState>,
+    Extension(identity): Extension<AuthIdentity>,
+    Path(id): Path<i64>,
+    Json(request): Json<CertdChannelRequest>,
+) -> Result<(StatusCode, Json<ApiResponse<CreatedSource>>), ApiErrorResponse> {
+    let created = state
+        .db
+        .create_source_from_certd_config(
+            &identity.tenant,
+            id,
+            request.certificate_id,
+            request.domain,
+        )
+        .await
+        .map_err(api_error)?;
+    Ok((StatusCode::CREATED, Json(ApiResponse::ok(created))))
+}
+
 pub async fn create(
     State(state): State<ApiState>,
     Extension(identity): Extension<AuthIdentity>,
@@ -54,6 +136,20 @@ pub async fn create(
         .await
         .map_err(api_error)?;
     Ok((StatusCode::CREATED, Json(ApiResponse::ok(created))))
+}
+
+pub async fn update(
+    State(state): State<ApiState>,
+    Extension(identity): Extension<AuthIdentity>,
+    Path(id): Path<i64>,
+    Json(input): Json<SourceUpdate>,
+) -> Result<Json<ApiResponse<CertificateSource>>, ApiErrorResponse> {
+    let source = state
+        .db
+        .update_source(id, &identity.tenant, input)
+        .await
+        .map_err(api_error)?;
+    Ok(Json(ApiResponse::ok(source)))
 }
 
 pub async fn delete(

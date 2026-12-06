@@ -47,7 +47,7 @@
   "proxy.copySuccess": "Copied {count} mapped address(es)",
   "proxy.copyFailed": "Copy failed; check the browser clipboard permission",
   "proxy.noMappedAddress": "This proxy has no server-side mapped address yet",
-  "proxy.batchCreate": "Batch Ports",
+  "proxy.batchCreate": "Batch create proxies",
   "proxy.batchPorts": "Port list or ranges",
   "proxy.batchPortsHint": "Local and remote ports will match; up to 100 proxies per batch.",
   "proxy.batchPortsPlaceholder": "For example: 22, 80, 8000-8010",
