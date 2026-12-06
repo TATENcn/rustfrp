@@ -97,7 +97,7 @@ Design constraints and architecture decisions: [Architecture design](AGENTS/01-A
 
 ### Docker (single container)
 
-Image `v0.7.1` (Linux amd64/arm64):
+Image `v0.8.0` (Linux amd64/arm64):
 
 ```bash
 export RUSTFRP_API_TOKEN="$(openssl rand -hex 32)"
@@ -108,7 +108,7 @@ docker run -d --name rustfrp --restart unless-stopped \
   -p 127.0.0.1:7900:7900 \
   -v rustfrp-data:/data \
   -e RUSTFRP_API_TOKEN \
-  ghcr.io/tatencn/rustfrp:0.7.1
+  ghcr.io/tatencn/rustfrp:0.8.0
 ```
 
 Open <http://127.0.0.1:7900/> and enter the token. The container does not download frpc by default; the UI, configuration editor, and management API all work before frpc is installed. Data lives in the `rustfrp-data` volume.
