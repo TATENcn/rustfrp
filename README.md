@@ -1,107 +1,107 @@
+<div align="center">
+
 # RustFRP
+
+**Self-hosted web console for FRP: configure, run, and monitor frpc/frps reverse proxy tunnels from one place.**
+
+No hand-written TOML files, no juggling frpc/frps processes.
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.95%2B-orange.svg)](Cargo.toml)
 [![CI](https://github.com/TATENcn/rustfrp/actions/workflows/webui-ci.yml/badge.svg)](https://github.com/TATENcn/rustfrp/actions/workflows/webui-ci.yml)
 
-> 用一个 Web 管理台配置、运行和监控 FRP：不再手写多份 TOML，也不必逐个守护 frpc/frps 进程。
+[Quick start](#quick-start) · [Features](#features) · [Architecture](#architecture) · [Deployment](deploy/compose/README.md) · [Development docs](AGENTS/README.md) · [Contributing](CONTRIBUTING.md)
 
-RustFRP 是一个兼容原生 FRP 的管理与运维工具，面向个人、家庭实验室和小型团队。它把服务器、代理、绑定和 Visitor 配置保存在 SQLite 中，按需生成标准 FRP TOML，并负责原生 frpc/frps 的安装、启动、热重载、故障恢复和观测。
+</div>
 
-RustFRP 不修改 FRP 协议，也不接管流量转发。已有的现代格式 `frpc.toml` 可以直接导入；底层隧道仍由原生 frpc/frps 完成。
+RustFRP is an FRP management and operations tool for homelabs, small teams, and anyone running reverse proxy tunnels. It keeps servers, proxies, bindings, and visitors in SQLite, generates standard FRP TOML on demand, and handles installation, startup, hot reload, crash recovery, and observability for native frpc and frps.
 
-[快速开始](#快速开始) · [核心能力](#核心能力) · [系统架构](#系统架构) · [部署说明](deploy/compose/README.md) · [开发文档](AGENTS/README.md) · [参与贡献](CONTRIBUTING.md)
+RustFRP does not modify the FRP protocol and does not sit in the data path. Existing modern-format `frpc.toml` files import directly; the tunnel itself is still handled by upstream frpc/frps.
 
-## 界面预览
+## Screenshots
 
-界面基于 React、shadcn/ui 和 Recharts，支持中文 / English、浅色 / 深色主题。
-
-以下截图来自真实前端页面，使用隔离的演示数据：**3 台服务器、6 条代理规则、8 条分配关系**。流量曲线、运行状态和日志均为模拟内容，不代表性能测试结果。
-
-![仪表盘：资源趋势、运行进程与分服务器流量汇总](docs/images/webui-dashboard.png)
+![RustFRP dashboard: resource trends, running processes, and per-server traffic](docs/images/webui-dashboard.png)
 
 <details>
-<summary>服务器配置与代理规则</summary>
+<summary>Server configuration and proxy rules</summary>
 
-服务器可以分别固定 frpc 版本，或跟随系统默认。
+Each server can pin its own frpc version or follow the system default.
 
-![服务器配置](docs/images/webui-servers.png)
+![Server configuration](docs/images/webui-servers.png)
 
-![代理规则](docs/images/webui-proxies.png)
+![Proxy rules](docs/images/webui-proxies.png)
 
 </details>
 
 <details>
-<summary>代理分配与实例管理</summary>
+<summary>Proxy assignments and instance management</summary>
 
-按服务器查看代理、运行状态和 frpc 版本，执行启动、停止、重启或热重载。
+Start, stop, restart, or hot-reload frpc per server.
 
-![代理分配](docs/images/webui-proxy-assignments.png)
-
-</details>
-
-<details>
-<summary>frpc 版本下载与多版本管理</summary>
-
-「运维管理 → 版本下载」自动读取官方发布列表（大小、下载数、发布时间），选择渠道后直接下载；多个版本可并发下载，卡片内显示实时进度条。安装与启用分开，支持官方源、GHFast、GH-Proxy 和自定义 HTTPS 渠道。
-
-![FRP 版本下载](docs/images/webui-versions.png)
+![Proxy assignments](docs/images/webui-proxy-assignments.png)
 
 </details>
 
 <details>
-<summary>日志控制台</summary>
+<summary>frpc version downloads</summary>
 
-支持实例切换、stdout/stderr 筛选、搜索、行数调整、复制和下载，并保留终端颜色。
+Fetch the official release list, download multiple versions concurrently, and track progress per card. Installation and activation are separate steps; sources include GitHub, GHFast, GH-Proxy, and custom HTTPS mirrors.
 
-![日志控制台](docs/images/webui-logs.png)
+![FRP version downloads](docs/images/webui-versions.png)
 
 </details>
 
-截图可通过[演示截图脚本](plugins/webui/README.md#readme-screenshots)重新生成，不向真实管理服务写入数据。
+<details>
+<summary>Log console</summary>
 
-## 为什么使用 RustFRP
+Switch instances, filter stdout/stderr, search, adjust line counts, copy, and download — with terminal colors preserved.
 
-- **集中管理配置**：在中英文 WebUI 中维护服务器、代理、绑定关系和 Visitor，SQLite 是唯一配置来源。
-- **同时运行多个 frpc**：每个服务器配置对应独立进程；单个连接故障不会影响其他实例。
-- **兼容原生 FRP**：生成标准 TOML，支持导入现有配置，不引入私有隧道协议。
-- **按需安装与选择版本**：管理台无需 frpc 即可启动；安装时校验官方 SHA256，每台服务器可固定版本或跟随系统默认。
-- **查看流量去向**：每秒采样，按上游服务器、本地代理或系统网卡查看速率与缓存区间汇总。
-- **面向长期运行**：支持热重载、优雅退出、崩溃恢复、指数退避和结构化故障诊断。
-- **可选集中运维**：可通过 Control/Agent 管理远端 frps，并接入 Prometheus、Grafana 和 Alertmanager。
-- **按需扩展**：提供 REST API 与 Token/scope 鉴权；WASM 插件沙箱是可选构建特性（默认关闭）。
+![Log console](docs/images/webui-logs.png)
 
-## 核心能力
+</details>
 
-| 领域 | 能力 |
+## Why RustFRP
+
+- **One place for configuration** — manage servers, proxies, bindings, and visitors in a bilingual web UI; SQLite is the single source of truth.
+- **Run many frpc instances at once** — one process per server profile; a failed tunnel does not take down the others.
+- **Stay compatible with upstream FRP** — standard TOML output, import support, no private tunnel protocol.
+- **Install versions on demand** — the console starts without frpc; installs are verified against official SHA256 checksums, and each server can pin a version.
+- **See where traffic goes** — per-second sampling with per-upstream, per-proxy, and per-interface views.
+- **Built to stay up** — hot reload, graceful shutdown, crash recovery, exponential backoff, and structured failure diagnostics.
+- **Optional central operations** — manage remote frps through Control/Agent and integrate Prometheus, Grafana, and Alertmanager.
+- **Extend when needed** — REST API with token/scope auth and an optional sandboxed WASM plugin runtime (off by default).
+
+## Features
+
+| Area | Capabilities |
 | --- | --- |
-| 配置管理 | Profile、Proxy、Binding、Visitor 与多环境管理；批量创建 TCP/UDP 映射；端口冲突检查 |
-| FRP 协议 | TCP、UDP、HTTP、HTTPS、STCP、XTCP、SUDP、TCPMUX；Token、OIDC、`user`、`serverUser` |
-| 进程守护 | 启动、停止、重启、热重载、优雅退出、崩溃恢复、重复故障归并 |
-| 版本管理 | Linux、Windows、macOS 的 x86_64/arm64；发布列表与并发后台下载（含进度条）；官方源、GHFast、GH-Proxy 或自定义 HTTPS 镜像；按服务器选择版本；官方校验和验证 |
-| 迁移备份 | 事务化导入现代 `frpc.toml`；一致性 SQLite 备份导出 |
-| 服务端管理 | Agent 主动拉取配置，ETag 缓存，`frps verify` 校验，原子切换与失败回滚 |
-| 可观测性 | 资源趋势与运行进程侧栏；三种口径的流量统计；日志筛选；可选 Prometheus / Grafana |
-| 证书管理 | https 代理的域名证书：粘贴 PEM、本机路径、Webhook 推送、Certd/URL 拉取；加密存储、原子落盘、按绑定的插件路径生效；不提供下载或导出 |
-| API 与扩展 | REST API、Token/scope 鉴权、按 token 的租户隔离、可选 WASM 插件 |
+| Configuration | Profiles, proxies, bindings, visitors, multi-environment setup; batch TCP/UDP mappings; port conflict checks |
+| FRP protocol | TCP, UDP, HTTP, HTTPS, STCP, XTCP, SUDP, TCPMUX; token, OIDC, `user`, `serverUser` |
+| Process supervision | Start, stop, restart, hot reload, graceful shutdown, crash recovery, repeated-failure grouping |
+| Version management | Linux, Windows, macOS on x86_64/arm64; release list and concurrent background downloads with progress; official, GHFast, GH-Proxy, or custom HTTPS sources; per-server version pinning; checksum verification |
+| Migration and backup | Transactional import of modern `frpc.toml`; consistent SQLite backup export |
+| Server management | Agent pulls configuration, ETag caching, `frps verify` validation, atomic switch with rollback |
+| Observability | Resource trends and running-process sidebar; three traffic views; log filtering; optional Prometheus/Grafana |
+| TLS certificates | Domain certificates for HTTPS proxies: PEM paste, local paths, webhook push, Certd/URL pull; encrypted storage, atomic writes, per-binding plugin paths |
+| API and extensions | REST API, token/scope auth, per-token tenant isolation, optional WASM plugins |
 
-## 系统架构
+## Architecture
 
-RustFRP 的核心链路是：**SQLite 保存期望状态 → 生成并校验 TOML → 原生 frpc/frps 执行转发**。WebUI 和 REST API 负责管理，Daemon 负责本地进程生命周期；Control/Agent 与监控组件均为可选能力，故障时不应阻断既有 FRP 数据面。
+The core loop is **SQLite holds desired state → TOML is generated and validated → native frpc/frps forwards traffic**. The web UI and REST API handle management; the daemon owns local process lifecycle. Control/Agent and monitoring components are optional and never block the existing FRP data plane.
 
-![RustFRP 系统架构](docs/images/rustfrp-architecture.svg)
+![RustFRP architecture](docs/images/rustfrp-architecture.svg)
 
-更完整的设计约束和架构决策见 [系统架构设计](AGENTS/01-ARCHITECTURE.md)。
+Design constraints and architecture decisions: [Architecture design](AGENTS/01-ARCHITECTURE.md).
 
-## 快速开始
+## Quick start
 
-### Docker 单容器
+### Docker (single container)
 
-使用 [v0.7.1](https://github.com/TATENcn/rustfrp/releases/tag/v0.7.1) 镜像（Linux amd64 / arm64）：
+Image `v0.7.1` (Linux amd64/arm64):
 
 ```bash
 export RUSTFRP_API_TOKEN="$(openssl rand -hex 32)"
-# 保存这个 Token，稍后用于登录管理台
+# Keep this token; you will use it to sign in
 printf '%s\n' "$RUSTFRP_API_TOKEN"
 
 docker run -d --name rustfrp --restart unless-stopped \
@@ -111,28 +111,18 @@ docker run -d --name rustfrp --restart unless-stopped \
   ghcr.io/tatencn/rustfrp:0.7.1
 ```
 
-打开 <http://127.0.0.1:7900/>，输入上面的 Token。容器默认不下载 frpc，即使尚未安装 frpc，也能打开前端、编辑配置和使用管理 API。数据保存在 `rustfrp-data` 卷中。
+Open <http://127.0.0.1:7900/> and enter the token. The container does not download frpc by default; the UI, configuration editor, and management API all work before frpc is installed. Data lives in the `rustfrp-data` volume.
 
-1. 在「运维管理 → 版本下载」选择渠道并下载版本，之后可设为系统默认。
-2. 在「服务器配置」添加 frps 连接；需要时为该服务器固定 frpc 版本。
-3. 在「代理规则」创建本地服务映射，再到「代理分配」将代理分配给服务器。
-4. 启动实例，查看日志和流量，验证映射地址。
+1. Open **Operations → Version downloads**, pick a source, and download a version. Optionally set it as the system default.
+2. Add an frps connection under **Server configuration**; pin an frpc version for that server if needed.
+3. Create local service mappings under **Proxy rules**, then assign proxies to servers under **Proxy assignments**.
+4. Start the instance, check logs and traffic, and verify the mapped address.
 
-上面的端口仅绑定本机；远程部署可通过 SSH 转发或 TLS 反向代理访问。容器内的 `127.0.0.1` 指向容器自身，代理宿主机服务时应填写容器可达的宿主机地址。
+The published port binds to localhost only. For remote access, use an SSH tunnel or a TLS reverse proxy. Inside the container, `127.0.0.1` refers to the container itself; use a host address reachable from the container when exposing host services.
 
-`https` 代理的域名证书由 frpc 侧持有：frps 只读 SNI 做路由，不在服务端终结 TLS，所以证书要落在这台机器上、由 `https2http` / `https2https` / `tls2raw` 插件的 `crtPath` / `keyPath` 读取。
+### Docker Compose (with monitoring)
 
-证书以**域名**为身份，一张证书可以有多份材料（每次续期一份），当前生效的是最后导入的那份；续期替换不会新增证书，也不会动它的绑定。
-
-每张证书有一个派生状态：`active`（可用）、`expiring_soon`（30 天内到期）、`expired`、`not_yet_valid`、`pending`（已配置但还没有材料）。只有前两种会写入磁盘——过期或尚未收到材料的证书被 apply 时会直接拒绝，而不是把能用的文件覆盖掉。`pending` 的证书会附带它各通道最近一次失败的原因，所以「配了但没拉成功」在列表里一眼可见。
-
-更新方式挂在证书自己身上：推送令牌或自动拉取，可在证书之间移动、更换或设为优先。自动拉取由服务守护进程每天检查一次，导入后自动写入已绑定代理的路径并重启对应 frpc 进程（`frpc reload` 不会重新读取 TLS 证书，必须重启）。拉取到的证书必须覆盖该通道填写的域名，否则拒绝——这是「自动替换」能安全开启的前提。
-
-推送端点是平台级设置，在「系统状态 → 证书通道」配置；默认只监听 `127.0.0.1:7901`，但同样的两条路由也挂在控制 API 上，所以经 WebUI 可达的地址就能推送，无需额外开放端口。所有请求都要带 `X-Cert-Ingest-Token`，且证书的每个 SAN 都必须在该令牌允许的域名内。
-
-### Docker Compose（含监控组件）
-
-需要 frps、Control、Prometheus、Grafana 和 Alertmanager 的完整部署时，在仓库根目录执行：
+For frps, Control, Prometheus, Grafana, and Alertmanager, run from the repository root:
 
 ```bash
 mkdir -p deploy/compose/secrets
@@ -141,30 +131,28 @@ export GRAFANA_ADMIN_PASSWORD='replace-with-a-long-password'
 docker compose up -d --build
 ```
 
-启动后可访问：
-
-| 服务 | 默认地址 | 用途 |
+| Service | Default address | Purpose |
 | --- | --- | --- |
-| RustFRP | <http://127.0.0.1:7900/> | 配置和管理 FRP |
-| Grafana | <http://127.0.0.1:3001/> | 查看集中监控仪表盘 |
-| Prometheus | <http://127.0.0.1:9090/> | 查询监控指标 |
-| Alertmanager | <http://127.0.0.1:9093/> | 查看和管理告警 |
+| RustFRP | <http://127.0.0.1:7900/> | Configure and manage FRP |
+| Grafana | <http://127.0.0.1:3001/> | Central monitoring dashboards |
+| Prometheus | <http://127.0.0.1:9090/> | Query metrics |
+| Alertmanager | <http://127.0.0.1:9093/> | View and manage alerts |
 
-Compose 会启动 daemon、frps、control 及监控组件。数据库、运行时配置、FRP 二进制和日志保存在数据卷中。增加节点、调整端口和生产部署方式见 [Compose 部署说明](deploy/compose/README.md)。
+Compose starts the daemon, frps, control, and monitoring components. Databases, runtime configuration, FRP binaries, and logs live in volumes. See [Compose deployment](deploy/compose/README.md) for adding nodes, changing ports, and production notes.
 
-### 从源码运行
+### From source
 
-构建需要 Rust 1.95+、Bun 和 Just。管理服务启动不依赖 frpc 或下载源；实际建立隧道时才需要安装 frpc，并准备可用的 frps。
+Requires Rust 1.95+, Bun, and Just. The management service starts without frpc or a download source; frpc is only needed to build tunnels, and you still need a reachable frps.
 
 ```bash
-# 终端一：运行内嵌 WebUI 和 HTTP API 的 daemon
+# Terminal 1: daemon with embedded web UI and HTTP API
 just dev-daemon
 
-# 终端二：按需启动前端热更新
+# Terminal 2: frontend hot reload
 just dev-webui
 ```
 
-也可以直接指定运行参数：
+Or run the daemon directly:
 
 ```bash
 cargo run -p rustfrp-daemon -- \
@@ -174,49 +162,59 @@ cargo run -p rustfrp-daemon -- \
   --api-token <token>
 ```
 
-启动后打开 <http://127.0.0.1:7900/>，按上述安装版本、配置服务器和分配代理的顺序操作。
+Then open <http://127.0.0.1:7900/> and follow the install → server → assignment flow above.
 
-## 配置迁移与备份
+## Configuration import and backup
 
-系统状态页可一次导入现代格式 `frpc.toml`，包括 Profile、Proxy、Binding 和 Visitor。导入在单个数据库事务中完成；失败不会留下不完整配置。同名 Profile 会安全重命名，Proxy 和 Visitor 的对外名称保持不变。
+The system status page imports modern `frpc.toml` in one database transaction, covering profiles, proxies, bindings, and visitors. A failed import leaves no partial configuration. Duplicate profile names are renamed safely; proxy and visitor names stay unchanged.
 
-同一页面可以下载一致性的 SQLite 备份。备份包含认证 Token 等敏感配置，应按密钥文件保管，不要提交到 Git 或通过公开渠道传输。
+The same page exports a consistent SQLite backup. Backups contain the API token and other secrets — treat them as key material.
 
 ```text
 POST /api/v1/config/import
 GET  /api/v1/config/export
 ```
 
-## FRP 二进制与版本管理
+## FRP binaries and version management
 
-在「运维管理 → 版本下载」按需下载。发布列表来自官方 GitHub API，显示归档大小、下载数与发布时间；多个版本可同时下载，每张卡片显示自己的进度条与失败原因。安装本身不会切换默认版本或重启实例。版本按 `versions/<version>/<platform>/` 隔离存放。
+Download versions on demand under **Operations → Version downloads**. The release list comes from the official GitHub API with archive size, download count, and publish date. Multiple downloads run concurrently, each with its own progress bar and error message. Installing a version does not change the default or restart instances. Versions are stored under `versions/<version>/<platform>/`.
 
-- **下载渠道**：GitHub 官方、GHFast（`ghfast.top`）、GH-Proxy 或自定义 HTTPS 地址。第三方仅提供发布归档，SHA256 校验信息仍来自官方；获取失败或校验不符时停止安装。
-- **服务器版本**：每个服务器配置对应一个 frpc 进程，该服务器下的代理共用版本。在服务器列表点击版本按钮，选择固定版本或跟随系统默认；保存后点击「重启并应用版本」生效。
-- **系统默认**：切换默认版本仅重启跟随默认的运行实例，固定版本实例不受影响。切换失败会恢复原默认并尝试恢复相关进程。
-- **删除保护**：被配置引用、当前默认或仍有进程运行的版本不能删除。
+- **Download sources** — official GitHub, GHFast (`ghfast.top`), GH-Proxy, or a custom HTTPS URL. Mirrors only serve release archives; SHA256 still comes from the official source, and installs stop on fetch or checksum failure.
+- **Per-server versions** — each server profile owns one frpc process, shared by its proxies. Use the version button in the server list to pin a version or follow the system default, then choose **Restart and apply version**.
+- **System default** — switching the default restarts only instances that follow it; pinned instances are untouched. A failed switch restores the previous default and recovers affected processes.
+- **Deletion protection** — versions referenced by configuration, set as default, or still running cannot be deleted.
 
-默认离线启动管理服务。旧参数 `--no-auto-download` / `RUSTFRP_NO_AUTO_DOWNLOAD=true` 继续兼容；只有显式设置 `--auto-download` / `RUSTFRP_AUTO_DOWNLOAD=true` 才在启动时下载，此时可通过 `RUSTFRP_FRP_VERSION` 指定下载版本，启动可能等待网络。
+The management service starts offline by default. The legacy `--no-auto-download` / `RUSTFRP_NO_AUTO_DOWNLOAD=true` flags remain accepted; only explicit `--auto-download` / `RUSTFRP_AUTO_DOWNLOAD=true` downloads at startup, optionally for `RUSTFRP_FRP_VERSION`, and startup may wait on the network.
 
-详见 [frpc 版本与安装渠道](docs/frpc-versions.md)。
+See [frpc versions and install sources](docs/frpc-versions.md).
 
-## 流量与资源监控
+## Traffic and resource monitoring
 
-仪表盘展示 CPU / 内存趋势，右侧集中展示运行实例与最近异常。网络流量**后台每 1 秒采样，页面每 5 秒刷新**，可切换三种统计口径：
+The dashboard shows CPU and memory trends, with running instances and recent failures on the right. Network traffic is **sampled every second in the background and refreshed every five seconds in the UI**, with three independent views:
 
-| 口径 | 查看内容 |
+| View | What it shows |
 | --- | --- |
-| 上游服务器 | 当前环境全部或单个服务器的 TCP 收发速率、区间汇总，包含心跳与加密开销 |
-| 本地代理 | 按服务器及代理分别统计，可汇总同一代理在不同服务器上的流量 |
-| 系统网卡 | 守护进程所在网络命名空间的收发量，可筛选出口网卡；容器内不一定等同于物理宿主机 |
+| Upstream server | TCP send/receive rates and interval totals for all or one server in the current environment, including heartbeat and encryption overhead |
+| Local proxy | Per-server and per-proxy totals, including aggregation of the same proxy across servers |
+| System interface | Traffic in the daemon's network namespace, filterable by egress interface |
 
-三种口径不能相加。历史仅保存在内存中，最多保留最近一小时，每类上限 36,000 条样本，多对象共享容量；服务重启后清空。区间汇总只包含有效采样，不是日/月账单。
+History is memory-only: up to the last hour, 36,000 samples per class shared across objects, cleared on restart. Interval totals include valid samples only.
 
-上游流量采集当前支持 Linux 上直连的 TCP / WebSocket / WSS；短连接可能漏采，UDP、QUIC 等不适用。完整支持范围、统计方向和排查方法见 [网络流量监控](docs/traffic-monitoring.md)。
+Upstream sampling currently covers direct TCP, WebSocket, and WSS on Linux; short-lived connections may be missed, and UDP/QUIC are not covered. See [Traffic monitoring](docs/traffic-monitoring.md) for scope, direction, and troubleshooting.
 
-## 可选的 frps Agent
+## TLS certificates
 
-Control 以只读方式从模板目录提供 `<node-id>.toml`，Agent 使用 Bearer Token 主动拉取。候选配置通过 TOML 检查及 `frps verify` 后才会原子替换；Control 不可用时继续使用最后一份有效缓存。Agent 退出不会终止 frps，重启后可以通过 PID 文件接管进程。
+HTTPS proxy certificates live on the frpc side: frps routes by SNI without terminating TLS, so the certificate must be present on that machine and readable by the `https2http` / `https2https` / `tls2raw` plugin's `crtPath` / `keyPath`.
+
+Certificates are keyed by domain, and one domain can hold multiple material versions; the most recently imported one is active. Each certificate has a derived status: `active`, `expiring_soon` (within 30 days), `expired`, `not_yet_valid`, or `pending` (configured without material). Only the first two are written to disk; expired or missing certificates are rejected at apply time rather than overwriting working files.
+
+Updates are attached to the certificate: push tokens or automatic pulls can be moved, replaced, or prioritized between certificates. The daemon checks automatic pulls daily, and after import writes the certificate to bound proxies' paths and restarts the corresponding frpc process (`frpc reload` does not re-read TLS certificates). A pulled certificate must cover the configured domain.
+
+The push endpoint is a platform-level setting under **System status → Certificate channels**. It listens on `127.0.0.1:7901` by default, and the same routes are exposed on the control API. Every request requires `X-Cert-Ingest-Token`, and every SAN must fall within the token's allowed domains.
+
+## Optional frps Agent
+
+Control serves `<node-id>.toml` read-only from a template directory; the Agent pulls with a Bearer token. A candidate configuration is atomically swapped only after TOML checks and `frps verify` pass. If Control is unreachable, the Agent keeps the last valid cache. Agent exit does not stop frps, and a restart reattaches through the PID file.
 
 ```bash
 export RUSTFRP_AGENT_TOKEN='replace-with-a-long-random-token'
@@ -226,72 +224,71 @@ cargo run -p rustfrp-control -- \
   --templates-dir ./deploy/agent/templates \
   --targets ./targets.json
 
-# frps 节点；不传 --frps-path 时自动下载并校验官方 frps
+# frps node; downloads and verifies official frps when --frps-path is omitted
 cargo run -p rustfrp-agent -- \
   --node-id edge-1 \
   --control-url http://control.example.com:3000
 ```
 
-模板 Pull API 支持 ETag/`If-None-Match`。生产环境应在 Control 前启用 TLS 反向代理。
+The template pull API supports ETag/`If-None-Match`. Put a TLS reverse proxy in front of Control in production.
 
-## 项目结构
+## Project layout
 
 ```text
 crates/
-├── client/           # SQLite CRUD、TOML 生成、进程守护
-├── rustfrp-bin/      # FRP 二进制下载、校验、解压与版本管理
-├── rustfrp-daemon/   # HTTP API、内嵌 WebUI 和本地管理入口
-├── rustfrp-sdk/      # 插件 SDK
-├── common/           # 日志、信号、错误和插件运行时
+├── client/           # SQLite CRUD, TOML generation, process supervision
+├── rustfrp-bin/      # FRP download, verification, extraction, version management
+├── rustfrp-daemon/   # HTTP API, embedded web UI, local management entry point
+├── rustfrp-sdk/      # Plugin SDK
+├── common/           # Logging, signals, errors, plugin runtime
 └── server/
-    ├── control/      # 指标拉取和 Agent 配置模板 API
-    └── agent/        # frps 配置拉取、校验、缓存与进程守护
+    ├── control/      # Metrics scraping and Agent template API
+    └── agent/        # frps config pull, validation, cache, process supervision
 plugins/
-├── webui/            # React + shadcn/ui + Vite 管理界面
-└── official/         # 官方参考 WASM 插件
+├── webui/            # React + Astryx + Vite management UI
+└── official/         # Official reference WASM plugins
 ```
 
-## 开发与测试
+## Development and testing
 
-Linux 下可使用统一的 Bun 开发管理入口，自动构建 WebUI / daemon 并提供本机及局域网 HTTPS 预览：
+On Linux, the Bun development manager builds the web UI and daemon and serves local and LAN HTTPS previews:
 
 ```bash
-bun run mode:start    # 构建并后台启动
-bun run mode:status   # 查看真实地址、健康与磁盘水位
-bun run mode:reload   # 重新构建并重启
-bun run mode:clean    # 预览可回收缓存（--execute 才删除）
-bun run mode:stop     # 停止，保留数据
-bun run mode:help     # 中文分组帮助
+bun run mode:start    # build and start in the background
+bun run mode:status   # show addresses, health, disk usage
+bun run mode:reload   # rebuild and restart
+bun run mode:clean    # preview reclaimable cache (--execute to delete)
+bun run mode:stop     # stop, keep data
+bun run mode:help     # grouped help
 ```
 
-首次访问需要信任本地自签证书，并在界面填写 `.local/mode/api-token` 中的 Token。开发者选择集中在仓库根被忽略的 `.local/mode.json`；管理器使用独立开发数据库，缓存回收仅限可核验归属的可重建产物。完整命令、磁盘策略、隔离边界及证书信任说明见 [Bun 开发管理指南](docs/development-mode.md)。
+The first visit needs the local self-signed certificate trusted, plus the token from `.local/mode/api-token`. Developer settings live in the ignored `.local/mode.json`; the manager uses a separate development database. See the [Bun development guide](docs/development-mode.md) for commands, disk policy, isolation, and certificate trust.
 
 ```bash
-just test-fast             # 快速单元测试
-just test-all              # 全量测试（含集成测试）
+just test-fast             # fast unit tests
+just test-all              # full suite, including integration tests
 just lint                  # rustfmt --check + clippy
-just dev-webui             # 前端开发模式
-just build-release         # 发布构建
-bash scripts/e2e-local.sh  # 双 frps + 双 frpc 本地闭环测试
+just dev-webui             # frontend dev mode
+just build-release         # release build
+bash scripts/e2e-local.sh  # local end-to-end test with dual frps + dual frpc
 ```
 
-项目使用 `dev` 作为默认开发分支。请从 `dev` 创建短期分支，并向 `dev` 提交 Pull Request；只有发布 PR 可以从 `dev` 合入 `main`。完整流程见 [贡献指南](CONTRIBUTING.md)。
+The default development branch is `dev`. Branch from `dev` and open pull requests against `dev`; only release PRs merge into `main`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## 文档
+## Documentation
 
-- [frpc 版本与安装渠道](docs/frpc-versions.md)
-- [热重载与逐代理状态](docs/hot-reload.md)
-- [网络流量监控](docs/traffic-monitoring.md)
-- [Bun 开发管理指南](docs/development-mode.md)
+- [frpc versions and install sources](docs/frpc-versions.md)
+- [Hot reload and per-proxy state](docs/hot-reload.md)
+- [Traffic monitoring](docs/traffic-monitoring.md)
+- [Bun development guide](docs/development-mode.md)
+- [Architecture and ADRs](AGENTS/01-ARCHITECTURE.md)
+- [Hard constraints](AGENTS/02-CONSTRAINTS.md)
+- [Development standards](AGENTS/03-DEVELOPMENT.md)
+- [CI/CD and releases](AGENTS/05-CICD.md)
+- [Deployment guide](AGENTS/06-DEPLOYMENT.md)
+- [UI design](AGENTS/07-UI-DESIGN.md)
+- [Security design](AGENTS/08-SECURITY.md)
 
-- [架构与 ADR](AGENTS/01-ARCHITECTURE.md)
-- [硬性约束](AGENTS/02-CONSTRAINTS.md)
-- [开发规范](AGENTS/03-DEVELOPMENT.md)
-- [CI/CD 与发布](AGENTS/05-CICD.md)
-- [部署指南](AGENTS/06-DEPLOYMENT.md)
-- [界面设计](AGENTS/07-UI-DESIGN.md)
-- [安全设计](AGENTS/08-SECURITY.md)
-
-## 许可证
+## License
 
 [AGPL-3.0-only](LICENSE) © RustFRP contributors
