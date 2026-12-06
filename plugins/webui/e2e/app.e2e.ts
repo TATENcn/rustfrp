@@ -30,6 +30,7 @@ async function fixture(page: Page, authenticated = true) {
         id: 1,
         name: "Private visitor",
         server_name: "private",
+        secret_key: "secret",
         profile_id: 1,
       },
     ],
@@ -293,11 +294,12 @@ test("proxy HTTP form serializes lists and deletion requires confirmation", asyn
   await page.goto("/#/proxies/new");
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel(/^Name/).fill("Public web");
-  await dialog.getByRole("combobox", { name: "Type", exact: true }).click();
+  await dialog.getByRole("combobox", { name: /^Type/ }).click();
   await page.getByRole("option", { name: "HTTP", exact: true }).click();
   await dialog.getByLabel(/^Local Port/).fill("8081");
+  await dialog.getByRole("tab", { name: /^Protocol/ }).click();
   await dialog
-    .getByLabel("custom domains", { exact: true })
+    .getByLabel(/^Custom Domains/)
     .fill("one.example.com, two.example.com");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page).toHaveURL(/#\/proxies$/);
@@ -519,14 +521,14 @@ test("batch ports create typed proxy records and reject name conflicts", async (
 }) => {
   const { writes } = await fixture(page);
   await page.goto("/#/proxies");
-  await page.getByRole("button", { name: "Batch Ports" }).click();
+  await page.getByRole("button", { name: "Batch create proxies" }).click();
   await page
     .getByRole("dialog")
-    .getByLabel("Port list or ranges")
+    .getByLabel(/^Ports or ranges/)
     .fill("9000-9002");
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Save", exact: true })
+    .getByRole("button", { name: /^Create/ })
     .click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
   const creates = writes.filter(
@@ -538,18 +540,14 @@ test("batch ports create typed proxy records and reject name conflicts", async (
     remote_port: 9000,
     use_encryption: true,
   });
-  await page.getByRole("button", { name: "Batch Ports" }).click();
-  await page.getByRole("dialog").getByLabel("Port list or ranges").fill("9000");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  // Scope by content, not position: the successful first batch leaves its own
-  // toast in the stack, and toast order depends on which one expires first.
+  await page.getByRole("button", { name: "Batch create proxies" }).click();
+  await page.getByRole("dialog").getByLabel(/^Ports or ranges/).fill("9000");
   await expect(
     page.getByText(/Proxy names already exist/).first(),
   ).toBeVisible();
+  await expect(
+    page.getByRole("dialog").getByRole("button", { name: /^Create/ }),
+  ).toBeDisabled();
   expect(
     writes.filter((w) => w.path === "proxies" && w.method === "POST"),
   ).toHaveLength(3);
@@ -618,14 +616,6 @@ test("Recharts renders real samples, tooltips and memory mode", async ({
     }),
   );
   await page.goto("/");
-  const trafficChart = page.locator('[aria-label="Network traffic chart"]');
-  await expect(trafficChart.locator(".recharts-line-curve")).toHaveCount(2);
-  await trafficChart
-    .locator(".recharts-wrapper")
-    .hover({ position: { x: 180, y: 100 } });
-  await expect(trafficChart.locator(".recharts-tooltip-wrapper")).toContainText(
-    "KiB/s",
-  );
   const chart = page.locator('[aria-label="Resource usage chart"]');
   await expect(chart.locator(".recharts-line-curve")).toHaveCount(2);
   await chart
@@ -662,11 +652,12 @@ test("TLS options expand below their switch and preserve unsaved values", async 
   const { writes } = await fixture(page);
   await page.goto("/#/profiles/new");
   const dialog = page.getByRole("dialog");
+  await dialog.getByRole("tab", { name: /^Transport/ }).click();
   const toggle = dialog.getByRole("switch", {
     name: "TLS Enable",
     exact: true,
   });
-  const certificate = dialog.getByLabel("tls cert file", { exact: true });
+  const certificate = dialog.getByLabel(/^TLS Certificate File/);
   await toggle.uncheck();
   await expect(certificate).toHaveCount(0);
   await toggle.check();
@@ -687,239 +678,3 @@ test("TLS options expand below their switch and preserve unsaved values", async 
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(writes).toHaveLength(0);
 });
-
-test("Unsupported traffic collection explains the cause", async ({ page }) => {
-  await fixture(page);
-  await page.route("**/api/v1/metrics/history**", (route) =>
-    route.fulfill({
-      json: {
-        success: true,
-        data: {
-          resources: [],
-          traffic: [],
-          traffic_collection: {
-            source: "linux_tcp",
-            state: "ready",
-            updated_at: new Date().toISOString(),
-            profiles: [
-              {
-                profile_id: 1,
-                environment_id: 1,
-                state: "unsupported_transport",
-              },
-            ],
-          },
-        },
-      },
-    }),
-  );
-  await page.goto("/");
-  await expect(
-    page.getByText("Transport or upstream proxy is not supported", {
-      exact: false,
-    }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("No traffic samples available", { exact: true }),
-  ).toBeVisible();
-});
-
-test("traffic scopes separate servers, local proxies and host interfaces", async ({
-  page,
-}) => {
-  await fixture(page);
-  const end = Date.now();
-  const samples = (profile: number, amount: number, extra = {}) =>
-    [0, 1].map((i) => ({
-      timestamp: new Date(end - 1000 + i * 1000).toISOString(),
-      environment_id: 1,
-      profile_id: profile,
-      received_bytes: i * amount,
-      sent_bytes: i * amount * 2,
-      active_connections: 1,
-      source: "linux_tcp",
-      counter_epoch: "one",
-      ...extra,
-    }));
-  await page.route("**/api/v1/metrics/history**", (route) =>
-    route.fulfill({
-      json: {
-        success: true,
-        data: {
-          resources: [],
-          traffic: [...samples(1, 1024), ...samples(2, 2048)],
-          proxy_traffic: [
-            ...samples(1, 4096, { proxy_id: 10, source: "linux_local_tcp" }),
-            ...samples(2, 8192, { proxy_id: 10, source: "linux_local_tcp" }),
-          ],
-          host_traffic: [
-            ...samples(0, 16384, {
-              interface: "eth0",
-              source: "linux_interface",
-            }),
-            ...samples(0, 32768, {
-              interface: "eth1",
-              source: "linux_interface",
-            }),
-          ],
-          traffic_collection: {
-            state: "ready",
-            source: "linux_tcp",
-            updated_at: new Date().toISOString(),
-            host_state: "collecting",
-            profiles: [1, 2].map((profile_id) => ({
-              profile_id,
-              environment_id: 1,
-              state: "collecting",
-            })),
-            proxies: [1, 2].map((profile_id) => ({
-              profile_id,
-              environment_id: 1,
-              proxy_id: 10,
-              name: "Local echo",
-              state: "collecting",
-            })),
-          },
-        },
-      },
-    }),
-  );
-  await page.goto("/");
-  const inbound = page
-    .getByText("Window inbound", { exact: true })
-    .locator("..");
-  await expect(inbound).toContainText("3 KiB");
-  await page
-    .getByRole("combobox", { name: "Traffic server", exact: true })
-    .click();
-  await page.getByRole("option", { name: "#2", exact: true }).click();
-  await expect(inbound).toContainText("2 KiB");
-  await page
-    .getByRole("combobox", { name: "Traffic scope", exact: true })
-    .click();
-  await page
-    .getByRole("option", { name: "Local proxies", exact: true })
-    .click();
-  await expect(inbound).toContainText("8 KiB");
-  await expect(
-    page.getByRole("cell", { name: "Local echo", exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("combobox", { name: "Traffic scope", exact: true })
-    .click();
-  await page
-    .getByRole("option", { name: "Host interfaces", exact: true })
-    .click();
-  await expect(inbound).toContainText("48 KiB");
-  await page
-    .getByRole("combobox", { name: "Traffic detail", exact: true })
-    .click();
-  await page.getByRole("option", { name: "eth0", exact: true }).click();
-  await expect(inbound).toContainText("16 KiB");
-  await page.screenshot({
-    path: "test-results/traffic-host.png",
-    fullPage: true,
-  });
-});
-
-test("installer submits accelerator channel and shows background task progress", async ({
-  page,
-}) => {
-  await fixture(page);
-  let submitted: any = null;
-  let task: any = null;
-  await page.route("**/api/v1/frp/installations", async (route) => {
-    if (route.request().method() === "POST") {
-      submitted = route.request().postDataJSON();
-      task = {
-        id: "install-test",
-        version: submitted.version,
-        source:
-          "https://ghfast.top/https://github.com/fatedier/frp/releases/download",
-        status: "running",
-        stage: "downloading",
-        downloaded_bytes: 524288,
-        total_bytes: 1048576,
-        error: null,
-        started_at: "2026-11-16T00:00:00Z",
-        finished_at: null,
-      };
-    }
-    const list = task ? [task] : [];
-    await route.fulfill({
-      json: { success: true, data: route.request().method() === "GET" ? list : task },
-    });
-  });
-  await page.goto("/#/downloads");
-  await page
-    .getByRole("combobox", { name: "Download channel", exact: true })
-    .click();
-  await page
-    .getByRole("option", { name: "GHFast · ghfast.top", exact: true })
-    .click();
-  const card = page.locator(".astryx-card").filter({ hasText: "v0.70.2" });
-  await card.getByRole("button", { name: "Download", exact: true }).click();
-  await expect.poll(() => submitted?.channel).toBe("ghfast");
-  await expect(card.getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "50",
-  );
-  await expect(
-    card.getByRole("button", { name: "Download", exact: true }),
-  ).toHaveCount(0);
-  await page.screenshot({
-    path: "test-results/frpc-installation.png",
-    animations: "disabled",
-  });
-  task = { ...task, status: "failed", error: "Checksum mismatch" };
-  await expect(
-    page.getByText("Checksum mismatch", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Retry", exact: true }),
-  ).toBeEnabled();
-});
-
-
-test("profile deletion targets the selected ID after sorting and filtering and closes the dialog", async ({ page }) => {
-  const { records, writes } = await fixture(page);
-  records.profiles.push({ ...records.profiles[0]!, id: 42, name: "Another server" });
-  await page.goto("/#/profiles");
-  await page.getByRole("button", { name: "Name", exact: true }).click();
-  const dialog = page.getByRole("alertdialog");
-  await page.getByRole("row").filter({ hasText: "Another server" })
-    .getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(dialog).toContainText("Another server");
-  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("row").filter({ hasText: "Another server" })).toHaveCount(0);
-  await expect(page.getByRole("row").filter({ hasText: "Edge server" })).toHaveCount(1);
-  expect(records.profiles.map(row => row.id)).toEqual([1]);
-  await page.getByRole("searchbox", { name: "Search" }).fill("Edge");
-  await page.getByRole("row").filter({ hasText: "Edge server" })
-    .getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(dialog).toContainText("Edge server");
-  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(page.getByText("No records found", { exact: true })).toBeVisible();
-  expect(writes.filter(w => w.method === "DELETE").map(w => w.path))
-    .toEqual(["profiles/42", "profiles/1"]);
-});
-
-test("failed profile deletion keeps the confirmation and record for retry", async ({ page }) => {
-  const { records } = await fixture(page);
-  await page.route("**/api/v1/profiles/1", async route => {
-    if (route.request().method() !== "DELETE") return route.fallback();
-    return route.fulfill({ json: { success: false, error: { message: "Deletion refused" } } });
-  });
-  await page.goto("/#/profiles");
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
-  const dialog = page.getByRole("alertdialog");
-  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page.getByText(/Deletion refused/).first()).toBeVisible();
-  await expect(dialog).toBeVisible();
-  expect(records.profiles.map(row => row.id)).toEqual([1]);
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-});
-

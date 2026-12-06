@@ -18,9 +18,6 @@ export function ProcessSidebar({ processes }: { processes: ProcessInfo[] }) {
         <div className="flex items-start justify-between gap-2">
           <VStack gap={1}>
             <Heading level={3}>{text("实例状态", "Instance status")}</Heading>
-            <Text type="supporting">
-              {text("实例状态与最近异常。", "Instance health and recent failures.")}
-            </Text>
           </VStack>
           <Button
             variant="ghost"

@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.8.0] - 2026-12-06
+
+### Added
+
+- Reusable Certd configurations, managed independently from certificate
+  records; a certificate channel snapshots the connection and can be pulled
+  immediately when created.
+- Certificate notes and a notes column; certificate editing is limited to the
+  free-form note, while the internal ID and domain stay stable.
+- Bulk selection and bulk delete on the resource and certificate tables, with
+  multi-select enabled from the filter bar.
+- Page-size control (`10 / 25 / 50 / 100`) on every data table.
+- Per-instance traffic totals and collection state on instance cards.
+
+### Changed
+
+- Resource editors are split into tabs with conditional field groups. Required
+  fields show `*`; validation appears on blur instead of while typing.
+- Certificate table rows are single-line and use the available width; the
+  duplicate service-overview card was removed from System Status.
+- Switches render on their own aligned rows; redundant grey helper copy was
+  removed from the dashboard, status page, and editors.
+- FRPS downloads, import/export, and certificate channels keep their functional
+  descriptions only.
+
+### Fixed
+
+- The uptime tile no longer steps backwards between status polls; it uses a
+  monotonic local counter and resets only when the service restarts.
+- HTTPS plugin `localAddr` follows the proxy's local IP and port unless the
+  operator deliberately detaches it.
+- Detaching the last certificate channel no longer leaves the Channels dialog
+  without a way to add a replacement.
+- Batch proxy creation previews generated names, validates ports on blur, and
+  hides the empty preview until ports are entered.
+
+### Migrations
+
+- V25 adds `certificate.note`.
+- V26 adds reusable `certd_config` rows and `certificate_source.certd_config_id`.
+
 ## [0.7.1] - 2026-12-05
 
 ### Fixed

@@ -5,16 +5,25 @@ import {
   applyCertificate,
   attachSource,
   bindCertificate,
+  createCertdChannel,
+  createCertdConfig,
   createSource,
+  deleteCertdConfig,
   deleteCertificate,
   deleteSource,
   importFromPath,
   importPem,
+  listCertdConfigs,
   listCertificates,
   listSources,
   promoteSource,
   runSource,
   unbindCertificate,
+  updateCertificate,
+  updateCertdConfig,
+  updateSource,
+  type CertdConfig,
+  type CertdConfigInput,
   type Certificate,
   type CertificateSource,
   type CreatedSource,
@@ -24,6 +33,7 @@ import { command, data, useAction, useProxies } from "@/hooks/api";
 import { useI18n } from "@/i18n";
 import { extractApiError } from "@/api/errors";
 import { AppIcon } from "@/components/icon/AppIcon";
+import { ActionButton } from "@/components/common/action-button";
 import { DataTable, type Column } from "@/components/common/data-table";
 import {
   Choice,
@@ -34,15 +44,18 @@ import {
 } from "@/components/common/page";
 import { DeleteDialog, EditorDialog } from "@/components/common/dialogs";
 import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Grid } from "@astryxdesign/core/Grid";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
+import { Selector } from "@astryxdesign/core/Selector";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
+import { Switch } from "@astryxdesign/core/Switch";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 
@@ -60,6 +73,11 @@ export default function Certificates() {
   const [importing, setImporting] = useState(false);
   const [deleting, setDeleting] = useState<Certificate | null>(null);
   const [channelsFor, setChannelsFor] = useState<Certificate | null>(null);
+  const [editing, setEditing] = useState<Certificate | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [selecting, setSelecting] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [certdOpen, setCertdOpen] = useState(false);
 
   const certificates = useQuery({
     queryKey: ["certificates"],
@@ -75,10 +93,33 @@ export default function Certificates() {
   const remove = useAction(
     (id: number) => command(deleteCertificate(id)),
     text("证书已删除", "Certificate deleted"),
+    (id) => setSelected((old) => old.filter((key) => key !== String(id))),
+  );
+  const bulkRemove = useAction(
+    async () => {
+      for (const key of selected) await command(deleteCertificate(Number(key)));
+    },
+    text(`已删除 ${selected.length} 项`, `Deleted ${selected.length}`),
+    () => {
+      setBulkDeleting(false);
+      setSelected([]);
+      setSelecting(false);
+    },
   );
   const apply = useAction(
     (id: number) => data(applyCertificate(id)),
     text("证书已写入配置文件", "Certificate written to the configured files"),
+  );
+  const pull = useAction(
+    async (row: Certificate) => {
+      const mine = (sources.data ?? []).filter(
+        (source) => source.certificate_id === row.id && source.kind !== "push",
+      );
+      if (!mine.length)
+        throw new Error(text("没有可拉取的更新方式", "No pull channel configured"));
+      for (const source of mine) await data(runSource(source.id));
+    },
+    text("已重新拉取", "Fetched again"),
   );
   // Bind and unbind share one dialog: the row menu offers whichever applies.
   const [binding, setBinding] = useState<Certificate | null>(null);
@@ -96,201 +137,164 @@ export default function Certificates() {
     );
 
   const rows = certificates.data ?? [];
+  const selectedIds = selected.filter((key) =>
+    rows.some((row) => String(row.id) === key),
+  );
   // Unattached channels (an older shape, or one whose certificate was deleted)
   // are surfaced in the empty state instead of being silently invisible.
   const orphans = (sources.data ?? []).filter(
     (source) => source.certificate_id === null,
   );
 
+  const channelLabel = (kind: CertificateSource["kind"]) =>
+    ({ push: text("推送", "Push"), certd: text("Certd 拉取", "Certd pull"), url: text("URL 拉取", "URL pull") })[kind];
+  const updateSummary = (row: Certificate) => {
+    const mine = (sources.data ?? []).filter(
+      (source) => source.certificate_id === row.id,
+    );
+    if (!mine.length) return text("仅手动", "Manual only");
+    return mine
+      .map((source) => {
+        const flags = [
+          source.is_primary ? text("优先", "Preferred") : "",
+          source.last_status === "failed" ? text("失败", "Failed") : "",
+          source.enabled === false ? text("已停用", "Disabled") : "",
+        ].filter(Boolean);
+        return `${channelLabel(source.kind)}${flags.length ? `（${flags.join("、")}）` : ""}`;
+      })
+      .join("；");
+  };
   const columns: Column<Certificate>[] = [
     {
       key: "domain",
       title: text("域名", "Domain"),
       sort: (row) => row.primary_domain,
       cell: (row) => (
-        <VStack gap={1}>
-          <Text weight="medium" maxLines={1}>
+        <HStack gap={2} align="center" wrap="nowrap">
+          <Text weight="medium" className="whitespace-nowrap">
             {row.primary_domain}
           </Text>
           {row.sans.length > 1 && (
-            <Text type="supporting" maxLines={1}>
-              {row.sans.filter((san) => san !== row.primary_domain).join(", ")}
-            </Text>
+            <Badge
+              variant="neutral"
+              label={text(`${row.sans.length} 个域名`, `${row.sans.length} SANs`)}
+            />
           )}
-        </VStack>
+        </HStack>
       ),
+    },
+    {
+      key: "note",
+      title: text("备注", "Note"),
+      cell: (row) =>
+        row.note ? (
+          <Text className="whitespace-nowrap">{row.note}</Text>
+        ) : (
+          <Text type="supporting">—</Text>
+        ),
     },
     {
       key: "status",
       title: text("状态", "Status"),
       sort: (row) => STATUS_ORDER[row.status],
       cell: (row) => (
-        <VStack gap={1}>
-          <Badge
-            variant={
-              row.status === "active"
-                ? "success"
-                : row.status === "expiring_soon"
-                  ? "warning"
-                  : row.status === "pending"
-                    ? "neutral"
-                    : "error"
-            }
-            label={
-              {
-                active: text("可用", "Active"),
-                expiring_soon: text("即将到期", "Expiring soon"),
-                expired: text("已过期", "Expired"),
-                not_yet_valid: text("尚未生效", "Not yet valid"),
-                pending: text("待拉取", "Pending"),
-              }[row.status]
-            }
-          />
-          {row.status === "pending" ? (
-            /* A pending certificate is not broken, it is waiting — and the
-               reason it is still waiting is a channel failure, so show that. */
-            <Text
-              type="supporting"
-              color="primary"
-              maxLines={2}
-              hasTruncateTooltip
-            >
-              {row.channel_error ??
-                text(
-                  "等待首次推送或拉取",
-                  "Waiting for the first push or fetch",
-                )}
-            </Text>
-          ) : (
-            <Text type="supporting">
-              {row.status_reason ?? row.not_after.slice(0, 10)}
-            </Text>
-          )}
-        </VStack>
+        <Badge
+          variant={
+            row.status === "active"
+              ? "success"
+              : row.status === "expiring_soon"
+                ? "warning"
+                : row.status === "pending"
+                  ? "neutral"
+                  : "error"
+          }
+          label={
+            {
+              active: text("可用", "Active"),
+              expiring_soon: text("即将到期", "Expiring soon"),
+              expired: text("已过期", "Expired"),
+              not_yet_valid: text("尚未生效", "Not yet valid"),
+              pending: text("待拉取", "Pending"),
+            }[row.status]
+          }
+        />
       ),
     },
     {
-      key: "source",
-      title: text("来源", "Source"),
-      sort: (row) => row.source,
+      key: "expiry",
+      title: text("到期时间", "Expires"),
+      sort: (row) => row.not_after,
       cell: (row) =>
-        row.material_id === null ? (
-          <Text type="supporting">{text("尚未导入", "No material yet")}</Text>
+        row.not_after ? (
+          <Text className="whitespace-nowrap">{row.not_after.slice(0, 10)}</Text>
         ) : (
-          <VStack gap={1}>
-            <Text>
-              {{
-                manual: text("手动粘贴", "Pasted"),
-                upload: text("上传文件", "Uploaded"),
-                local_path: text("本机路径", "Local path"),
-                webhook: text("推送", "Push"),
-                certd_pull: text("Certd 拉取", "Certd pull"),
-                url_pull: text("URL 拉取", "URL pull"),
-              }[row.source] ?? row.source}
-            </Text>
-            {row.source_detail && (
-              <Text type="supporting" maxLines={1}>
-                {row.source_detail}
-              </Text>
-            )}
-          </VStack>
-        ),
-    },
-    {
-      key: "key",
-      title: text("密钥", "Key"),
-      sort: (row) => row.key_algo,
-      cell: (row) =>
-        row.material_id === null ? (
           <Text type="supporting">—</Text>
-        ) : (
-          <VStack gap={1}>
-            <Text>{row.key_algo}</Text>
-            <Text type="supporting" className="font-mono">
-              {row.fingerprint_sha256.slice(0, 16)}
-            </Text>
-          </VStack>
         ),
     },
     {
-      key: "channels",
-      title: text("更新方式", "Updates"),
+      key: "remaining",
+      title: text("剩余", "Days"),
+      sort: (row) => row.days_remaining ?? Number.MAX_SAFE_INTEGER,
       cell: (row) => {
-        const mine = (sources.data ?? []).filter(
-          (source) => source.certificate_id === row.id,
-        );
-        if (mine.length === 0)
-          return <Text type="supporting">{text("仅手动", "Manual only")}</Text>;
+        const days = row.days_remaining;
+        if (days === null)
+          return <Text type="supporting">{text("待拉取", "Pending")}</Text>;
+        const percent = Math.max(0, Math.min(100, (days / 90) * 100));
+        const color =
+          days < 0
+            ? "var(--color-error)"
+            : days <= 30
+              ? "var(--color-warning)"
+              : "var(--color-success)";
         return (
-          <VStack gap={1}>
-            {mine.map((source) => (
-              <HStack key={source.id} gap={2} align="center">
-                <Text type="supporting">
-                  {{
-                    push: text("推送", "Push"),
-                    certd: text("Certd 拉取", "Certd pull"),
-                    url: text("URL 拉取", "URL pull"),
-                  }[source.kind]}
-                </Text>
-                {source.is_primary && (
-                  <Badge variant="neutral" label={text("优先", "Preferred")} />
-                )}
-                {source.last_status === "failed" ? (
-                  <Badge variant="error" label={text("失败", "Failed")} />
-                ) : source.enabled === false ? (
-                  <Badge variant="neutral" label={text("已停用", "Disabled")} />
-                ) : null}
-              </HStack>
-            ))}
-            {mine.some((source) => source.next_run_at) && (
-              <Text type="supporting">
-                {text("下次检查", "Next check")}{" "}
-                {mine
-                  .map((source) => source.next_run_at)
-                  .filter(Boolean)
-                  .sort()[0]
-                  ?.slice(0, 16)}
-              </Text>
-            )}
-          </VStack>
+          <HStack gap={2} align="center" wrap="nowrap">
+            <div
+              className="h-1.5 w-10 shrink-0 overflow-hidden rounded-full"
+              style={{ backgroundColor: "var(--color-background-muted)" }}
+            >
+              <div
+                className="h-full rounded-full"
+                style={{ width: `${percent}%`, backgroundColor: color }}
+              />
+            </div>
+            <Text
+              type="supporting"
+              hasTabularNumbers
+              className="whitespace-nowrap"
+            >
+              {days < 0
+                ? text(`已过期 ${-days} 天`, `${-days} days ago`)
+                : text(`${days} 天`, `${days} days`)}
+            </Text>
+          </HStack>
         );
       },
     },
     {
-      key: "bindings",
-      title: text("绑定代理", "Bound proxies"),
-      cell: (row) =>
-        row.bindings.length === 0 ? (
-          <Text type="supporting">{text("未绑定", "Not bound")}</Text>
-        ) : (
-          <VStack gap={1}>
-            {row.bindings.map((binding) => (
-              <HStack key={binding.id} gap={2} align="center">
-                <Text type="supporting">
-                  {binding.proxy_name || `#${binding.proxy_id}`}
-                </Text>
-                {binding.last_error ? (
-                  <Badge variant="error" label={text("失败", "Failed")} />
-                ) : row.fingerprint_sha256 &&
-                  binding.applied_fingerprint === row.fingerprint_sha256 ? (
-                  <Badge variant="success" label={text("已生效", "Applied")} />
-                ) : (
-                  <Badge variant="warning" label={text("待应用", "Pending")} />
-                )}
-              </HStack>
-            ))}
-          </VStack>
-        ),
+      key: "channels",
+      title: text("更新方式", "Updates"),
+      cell: (row) => <Text className="whitespace-nowrap">{updateSummary(row)}</Text>,
     },
     {
       key: "actions",
       title: "",
-      // One button keeps the table from scrolling horizontally; the four
-      // actions do not fit as a row at this width.
+      // One menu keeps the table from scrolling horizontally.
       cell: (row) => (
         <MoreMenu
           label={t("common.actions")}
           items={[
+            {
+              label: text("编辑证书", "Edit certificate"),
+              onClick: () => setEditing(row),
+            },
+            {
+              label: text("重新拉取", "Fetch again"),
+              isDisabled: !(sources.data ?? []).some(
+                (source) =>
+                  source.certificate_id === row.id && source.kind !== "push",
+              ),
+              onClick: () => pull.mutate(row),
+            },
             {
               label: text("更新方式", "Channels"),
               onClick: () => setChannelsFor(row),
@@ -321,17 +325,43 @@ export default function Certificates() {
   return (
     <Page
       title={text("证书", "Certificates")}
-      description={text(
-        "为 https 代理提供域名证书。导入后可选推送或自动拉取来更新它。",
-        "Domain certificates for https proxies. Choose push or automatic pull to keep one updated.",
-      )}
       actions={
-        <Button
-          variant="primary"
-          label={text("导入证书", "Import")}
-          icon={<AppIcon name="plus" />}
-          onClick={() => setImporting(true)}
-        />
+        <>
+          <Button
+            variant={selecting ? "primary" : "secondary"}
+            label={
+              selecting ? text("完成", "Done") : text("多选", "Select")
+            }
+            icon={<AppIcon name="check" />}
+            onClick={() => {
+              if (selecting) setSelected([]);
+              setSelecting(!selecting);
+            }}
+          />
+          {selecting && selectedIds.length > 0 && (
+            <Button
+              variant="destructive"
+              label={text(
+                `批量删除（${selectedIds.length}）`,
+                `Delete ${selectedIds.length}`,
+              )}
+              icon={<AppIcon name="trash" />}
+              onClick={() => setBulkDeleting(true)}
+            />
+          )}
+          <Button
+            variant="secondary"
+            label={text("Certd 配置", "Certd configs")}
+            icon={<AppIcon name="certificates" />}
+            onClick={() => setCertdOpen(true)}
+          />
+          <Button
+            variant="primary"
+            label={text("导入证书", "Import")}
+            icon={<AppIcon name="plus" />}
+            onClick={() => setImporting(true)}
+          />
+        </>
       }
     >
       {rows.length === 0 ? (
@@ -397,7 +427,32 @@ export default function Certificates() {
           )}
         </VStack>
       ) : (
-        <DataTable rows={rows} columns={columns} rowKey={(row) => row.id} />
+        <DataTable
+          rows={rows}
+          columns={columns}
+          rowKey={(row) => row.id}
+          selection={
+            selecting
+              ? { selected: selectedIds, onChange: setSelected }
+              : undefined
+          }
+          dense
+        />
+      )}
+
+      {certdOpen && (
+        <CertdConfigsDialog onClose={() => setCertdOpen(false)} />
+      )}
+      {editing && (
+        <CertificateEditDialog
+          certificate={editing}
+          onClose={() => setEditing(null)}
+          onDone={() => {
+            setEditing(null);
+            void certificates.refetch();
+            void sources.refetch();
+          }}
+        />
       )}
 
       {binding && (
@@ -449,7 +504,385 @@ export default function Certificates() {
             });
         }}
       />
+      <DeleteDialog
+        open={bulkDeleting}
+        title={text("批量删除", "Delete selected")}
+        description={text(
+          `确定删除选中的 ${selectedIds.length} 个证书吗？已绑定的证书必须先解绑。`,
+          `Delete ${selectedIds.length} selected certificate${selectedIds.length > 1 ? "s" : ""}? Bound certificates must be unbound first.`,
+        )}
+        busy={bulkRemove.isPending}
+        onClose={() => setBulkDeleting(false)}
+        onConfirm={() => bulkRemove.mutate()}
+      />
     </Page>
+  );
+}
+
+/** Reusable Certd connections, independent of any certificate. */
+function CertdConfigsDialog({ onClose }: { onClose: () => void }) {
+  const { text } = useI18n();
+  const client = useQueryClient();
+  const showToast = useToast();
+  const configs = useQuery({
+    queryKey: ["certd-configs"],
+    queryFn: () => data(listCertdConfigs()),
+  });
+  const sources = useQuery({
+    queryKey: ["certificate-sources", "all"],
+    queryFn: () => data(listSources()),
+  });
+  const [editing, setEditing] = useState<CertdConfig | null>(null);
+  const [deleting, setDeleting] = useState<CertdConfig | null>(null);
+  const [name, setName] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [keyId, setKeyId] = useState("");
+  const [keySecret, setKeySecret] = useState("");
+  const [enabled, setEnabled] = useState(true);
+  const reset = () => {
+    setEditing(null);
+    setName("");
+    setBaseUrl("");
+    setKeyId("");
+    setKeySecret("");
+    setEnabled(true);
+  };
+  const create = useMutation({
+    mutationFn: (body: CertdConfigInput) => data(createCertdConfig(body)),
+    onSuccess: async () => {
+      reset();
+      await client.invalidateQueries();
+    },
+    onError: (error) =>
+      showToast({ body: extractApiError(error).message, type: "error" }),
+  });
+  const update = useMutation({
+    mutationFn: (body: CertdConfigInput) =>
+      data(updateCertdConfig(editing!.id, body)),
+    onSuccess: async () => {
+      reset();
+      await client.invalidateQueries();
+    },
+    onError: (error) =>
+      showToast({ body: extractApiError(error).message, type: "error" }),
+  });
+  const remove = useAction(
+    (id: number) => command(deleteCertdConfig(id)),
+    text("Certd 配置已删除", "Certd configuration deleted"),
+    () => setDeleting(null),
+  );
+  const partialCredentials = !!keyId.trim() !== !!keySecret;
+  const ready =
+    !!name.trim() &&
+    !!baseUrl.trim() &&
+    !partialCredentials &&
+    (!!editing || (!!keyId.trim() && !!keySecret));
+  const usage = (id: number) =>
+    (sources.data ?? []).filter((source) => source.certd_config_id === id)
+      .length;
+  const submit = () => {
+    if (!ready) return;
+    const body: CertdConfigInput = {
+      name: name.trim(),
+      base_url: baseUrl.trim(),
+      enabled,
+      ...(keyId.trim() || keySecret
+        ? { key_id: keyId.trim(), key_secret: keySecret }
+        : {}),
+    };
+    if (editing) update.mutate(body);
+    else create.mutate(body);
+  };
+  return (
+    <>
+      <EditorDialog
+        open
+        title={text("Certd 配置", "Certd configs")}
+        description=""
+        busy={create.isPending || update.isPending}
+        onClose={onClose}
+        width={680}
+      >
+        <VStack gap={4}>
+          <Card elevation="none">
+            <VStack gap={3}>
+              <Grid columns={2} gap={3}>
+                <TextInput
+                  label={text("名称", "Name")}
+                  value={name}
+                  onChange={setName}
+                />
+                <TextInput
+                  label={text("Certd 地址", "Certd base URL")}
+                  placeholder="https://certd.example.com"
+                  value={baseUrl}
+                  onChange={setBaseUrl}
+                />
+                <TextInput
+                  label="keyId"
+                  value={keyId}
+                  placeholder={
+                    editing ? text("留空保持不变", "Leave blank to keep") : ""
+                  }
+                  onChange={setKeyId}
+                />
+                <TextInput
+                  label="keySecret"
+                  type="password"
+                  value={keySecret}
+                  placeholder={
+                    editing ? text("留空保持不变", "Leave blank to keep") : ""
+                  }
+                  onChange={setKeySecret}
+                />
+              </Grid>
+              <Switch
+                label={text("启用", "Enabled")}
+                value={enabled}
+                onChange={setEnabled}
+              />
+              {partialCredentials && (
+                <Text color="primary">
+                  {text(
+                    "keyId 与 keySecret 需要同时填写",
+                    "Fill both keyId and keySecret",
+                  )}
+                </Text>
+              )}
+              <HStack justify="end" gap={2}>
+                {editing && (
+                  <Button
+                    variant="secondary"
+                    label={text("取消编辑", "Cancel edit")}
+                    onClick={reset}
+                  />
+                )}
+                <Button
+                  variant="primary"
+                  label={
+                    editing
+                      ? text("保存配置", "Save config")
+                      : text("添加配置", "Add config")
+                  }
+                  isDisabled={!ready}
+                  isLoading={create.isPending || update.isPending}
+                  onClick={submit}
+                />
+              </HStack>
+            </VStack>
+          </Card>
+          <ErrorState
+            error={configs.error}
+            retry={() => void configs.refetch()}
+          />
+          {configs.isLoading && <Text type="supporting">…</Text>}
+          {(configs.data ?? []).length === 0 && !configs.isLoading && (
+            <Text color="secondary">
+              {text("还没有 Certd 配置。", "No Certd config yet.")}
+            </Text>
+          )}
+          {(configs.data ?? []).map((config) => (
+            <Card key={config.id} elevation="none">
+              <HStack justify="between" align="start" wrap="wrap" gap={3}>
+                <VStack gap={1}>
+                  <HStack gap={2} align="center" wrap="wrap">
+                    <Text weight="semibold">{config.name}</Text>
+                    {!config.enabled && (
+                      <Badge
+                        variant="neutral"
+                        label={text("已停用", "Disabled")}
+                      />
+                    )}
+                    {usage(config.id) > 0 && (
+                      <Badge
+                        variant="neutral"
+                        label={text(
+                          `${usage(config.id)} 个通道`,
+                          `${usage(config.id)} channels`,
+                        )}
+                      />
+                    )}
+                  </HStack>
+                  <Text className="font-mono text-xs">{config.base_url}</Text>
+                </VStack>
+                <HStack gap={2}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    label={text("编辑", "Edit")}
+                    onClick={() => {
+                      setEditing(config);
+                      setName(config.name);
+                      setBaseUrl(config.base_url);
+                      setKeyId("");
+                      setKeySecret("");
+                      setEnabled(config.enabled);
+                    }}
+                  />
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    label={text("删除", "Delete")}
+                    onClick={() => setDeleting(config)}
+                  />
+                </HStack>
+              </HStack>
+            </Card>
+          ))}
+        </VStack>
+      </EditorDialog>
+      <DeleteDialog
+        open={!!deleting}
+        title={text("删除 Certd 配置", "Delete Certd config")}
+        description={text(
+          `删除 ${deleting?.name ?? ""}？已创建的通道仍可继续使用，但不再跟随这个配置。`,
+          `Delete ${deleting?.name ?? ""}? Existing channels keep working but no longer follow this config.`,
+        )}
+        busy={remove.isPending}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => deleting && remove.mutate(deleting.id)}
+      />
+    </>
+  );
+}
+
+/** Edit the operator note on a certificate; material stays untouched. */
+function CertificateEditDialog({
+  certificate,
+  onClose,
+  onDone,
+}: {
+  certificate: Certificate;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { text } = useI18n();
+  const [note, setNote] = useState(certificate.note);
+  const sources = useQuery({
+    queryKey: ["certificate-sources", certificate.id],
+    queryFn: () => data(listSources(certificate.id)),
+  });
+  const save = useAction(
+    () => data(updateCertificate(certificate.id, { note: note.trim() })),
+    text("备注已保存", "Note saved"),
+    onDone,
+  );
+  return (
+    <EditorDialog
+      open
+      title={text("编辑证书", "Edit certificate")}
+      description=""
+      busy={save.isPending}
+      onClose={onClose}
+      width={620}
+    >
+      <VStack gap={4}>
+        <TextInput
+          label={text("备注", "Note")}
+          value={note}
+          placeholder={text("例如：生产环境主域名", "e.g. production primary domain")}
+          onChange={setNote}
+        />
+        <Grid columns={{ minWidth: 220 }} gap={3}>
+          <VStack gap={1}>
+            <Text type="supporting">{text("域名", "Domain")}</Text>
+            <Text className="break-words">{certificate.primary_domain}</Text>
+          </VStack>
+          <VStack gap={1}>
+            <Text type="supporting">{text("状态", "Status")}</Text>
+            <Badge
+              variant={
+                certificate.status === "active"
+                  ? "success"
+                  : certificate.status === "expiring_soon"
+                    ? "warning"
+                    : certificate.status === "pending"
+                      ? "neutral"
+                      : "error"
+              }
+              label={
+                {
+                  active: text("可用", "Active"),
+                  expiring_soon: text("即将到期", "Expiring soon"),
+                  expired: text("已过期", "Expired"),
+                  not_yet_valid: text("尚未生效", "Not yet valid"),
+                  pending: text("待拉取", "Pending"),
+                }[certificate.status]
+              }
+            />
+          </VStack>
+          <VStack gap={1}>
+            <Text type="supporting">{text("到期时间", "Expires")}</Text>
+            <Text>{certificate.not_after.slice(0, 10) || "—"}</Text>
+          </VStack>
+          <VStack gap={1}>
+            <Text type="supporting">{text("密钥算法", "Key algorithm")}</Text>
+            <Text>{certificate.key_algo || "—"}</Text>
+          </VStack>
+          <VStack gap={1}>
+            <Text type="supporting">SHA-256</Text>
+            <Text className="font-mono text-xs">
+              {certificate.fingerprint_sha256.slice(0, 16) || "—"}
+            </Text>
+          </VStack>
+        </Grid>
+        <VStack gap={1}>
+          <Text type="supporting">
+            {text("证书覆盖的域名（SAN）", "Domains covered (SANs)")}
+          </Text>
+          <Text className="break-words">
+            {certificate.sans.length
+              ? certificate.sans.join(", ")
+              : certificate.primary_domain}
+          </Text>
+        </VStack>
+        <Card elevation="none">
+          <VStack gap={2}>
+            <Text weight="semibold">{text("更新方式", "Channels")}</Text>
+            {(sources.data ?? []).length ? (
+              (sources.data ?? []).map((source) => (
+                <HStack key={source.id} gap={2} wrap="wrap" align="center">
+                  <Text>
+                    {{
+                      push: text("推送", "Push"),
+                      certd: text("Certd 拉取", "Certd pull"),
+                      url: text("URL 拉取", "URL pull"),
+                    }[source.kind]}
+                  </Text>
+                  <Text type="supporting">
+                    {source.domain || source.domains.join(", ")}
+                  </Text>
+                  {source.is_primary && (
+                    <Badge variant="success" label={text("优先", "Preferred")} />
+                  )}
+                  {source.last_status === "failed" && (
+                    <Badge variant="error" label={text("失败", "Failed")} />
+                  )}
+                </HStack>
+              ))
+            ) : (
+              <Text type="supporting">{text("仅手动导入", "Manual only")}</Text>
+            )}
+          </VStack>
+        </Card>
+        <HStack justify="end" gap={2} className="border-t border-border pt-4">
+          <Button
+            variant="secondary"
+            label={text("取消", "Cancel")}
+            isDisabled={save.isPending}
+            onClick={onClose}
+          />
+          <ActionButton
+            variant="primary"
+            busy={save.isPending}
+            icon={<AppIcon name="check" />}
+            onClick={() => save.mutate()}
+          >
+            {text("保存", "Save")}
+          </ActionButton>
+        </HStack>
+      </VStack>
+    </EditorDialog>
   );
 }
 
@@ -877,6 +1310,7 @@ function ChannelsDialog({
 }) {
   const { text } = useI18n();
   const client = useQueryClient();
+  const [adding, setAdding] = useState(false);
   const sources = useQuery({
     queryKey: ["certificate-sources", certificate.id],
     queryFn: () => data(listSources(certificate.id)),
@@ -904,42 +1338,280 @@ function ChannelsDialog({
     () => void refresh(),
   );
 
+  if (adding)
+    return (
+      <AddChannelDialog
+        certificate={certificate}
+        onClose={() => setAdding(false)}
+        onDone={() => {
+          setAdding(false);
+          void sources.refetch();
+        }}
+      />
+    );
+
   return (
     <EditorDialog
       open
       title={text("更新方式", "Channels")}
-      description={text(
-        "这个证书的更新渠道。推送由证书管理器发起；自动拉取由本服务每天检查一次。",
-        "How this certificate gets updated. Push is driven by the certificate manager; pull is checked once a day.",
-      )}
+        description=""
+        onClose={onClose}
+      >
+        <VStack gap={3}>
+          <HStack justify="end">
+            <Button
+              variant="secondary"
+              size="sm"
+              label={text("添加更新方式", "Add channel")}
+              icon={<AppIcon name="plus" />}
+              onClick={() => setAdding(true)}
+            />
+          </HStack>
+          {sources.isLoading && <Text type="supporting">…</Text>}
+          {(sources.data ?? []).length === 0 && (
+            <Text color="secondary">
+              {text("还没有更新方式。", "No channel yet.")}
+            </Text>
+          )}
+          {(sources.data ?? []).map((source) => (
+            <ChannelRow
+              key={source.id}
+              source={source}
+              busy={
+                run.isPending ||
+                promote.isPending ||
+                detach.isPending ||
+                remove.isPending
+              }
+              onRun={() => run.mutate(source.id)}
+              onPromote={() => promote.mutate(source.id)}
+              onDetach={() => detach.mutate(source.id)}
+              onDelete={() => remove.mutate(source.id)}
+            />
+          ))}
+        </VStack>
+    </EditorDialog>
+  );
+}
+
+/** Attach a new push or pull channel to an existing certificate. */
+function AddChannelDialog({
+  certificate,
+  onClose,
+  onDone,
+}: {
+  certificate: Certificate;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { text } = useI18n();
+  const showToast = useToast();
+  const client = useQueryClient();
+  const certdConfigs = useQuery({
+    queryKey: ["certd-configs"],
+    queryFn: () => data(listCertdConfigs()),
+  });
+  const [kind, setKind] = useState<SourceKind>("certd");
+  const [configId, setConfigId] = useState("");
+  const [domain, setDomain] = useState(certificate.primary_domain);
+  const [baseUrl, setBaseUrl] = useState("");
+  const [keyId, setKeyId] = useState("");
+  const [keySecret, setKeySecret] = useState("");
+  const [allowDomains, setAllowDomains] = useState(certificate.primary_domain);
+  const [created, setCreated] = useState<CreatedSource | null>(null);
+  const usingConfig = kind === "certd" && !!configId;
+  const ready =
+    kind === "push"
+      ? allowDomains.trim().length > 0
+      : domain.trim().length > 0 &&
+        (usingConfig ||
+          (baseUrl.trim().length > 0 &&
+            (kind !== "certd" || (!!keyId.trim() && !!keySecret))));
+  const create = useMutation({
+    mutationFn: (
+      body:
+        | Parameters<typeof createSource>[0]
+        | { __certdConfig: number; certificate_id: number; domain: string },
+    ) =>
+      "__certdConfig" in body
+        ? data(
+            createCertdChannel(body.__certdConfig, {
+              certificate_id: body.certificate_id,
+              domain: body.domain,
+            }),
+          )
+        : data(createSource(body)),
+    onSuccess: async (result) => {
+      await client.invalidateQueries();
+      if (result.plaintext) {
+        setCreated(result);
+        return;
+      }
+      if (result.source.kind !== "push") {
+        try {
+          await data(runSource(result.source.id));
+        } catch (error) {
+          showToast({
+            body: extractApiError(error).message,
+            type: "error",
+          });
+        }
+      }
+      onDone();
+    },
+    onError: (error) =>
+      showToast({ body: extractApiError(error).message, type: "error" }),
+  });
+
+  return (
+    <EditorDialog
+      open
+      title={text("添加更新方式", "Add channel")}
+      description=""
+      busy={create.isPending}
       onClose={onClose}
+      width={560}
     >
       <VStack gap={3}>
-        {sources.isLoading && <Text type="supporting">…</Text>}
-        {(sources.data ?? []).length === 0 && (
-          <Text color="secondary">
-            {text(
-              "还没有更新方式。用「导入证书 → 推送 / 自动拉取」新建一个。",
-              "No channel yet. Create one from Import → Push / pull.",
-            )}
-          </Text>
-        )}
-        {(sources.data ?? []).map((source) => (
-          <ChannelRow
-            key={source.id}
-            source={source}
-            busy={
-              run.isPending ||
-              promote.isPending ||
-              detach.isPending ||
-              remove.isPending
-            }
-            onRun={() => run.mutate(source.id)}
-            onPromote={() => promote.mutate(source.id)}
-            onDetach={() => detach.mutate(source.id)}
-            onDelete={() => remove.mutate(source.id)}
+        <Choice
+          label={text("类型", "Kind")}
+          value={kind}
+          options={[
+            {
+              value: "push",
+              label: text("推送（Certd webhook）", "Push (Certd webhook)"),
+            },
+            { value: "certd", label: text("自动拉取（Certd）", "Pull (Certd)") },
+            { value: "url", label: text("自动拉取（HTTPS）", "Pull (HTTPS)") },
+          ]}
+          onChange={(next) => setKind(next as SourceKind)}
+        />
+        {kind === "certd" && (
+          <Selector
+            label={text("Certd 配置", "Certd configuration")}
+            value={configId}
+            options={[
+              { value: "", label: text("手动填写", "Enter manually") },
+              ...(certdConfigs.data ?? [])
+                .filter((config) => config.enabled)
+                .map((config) => ({
+                  value: String(config.id),
+                  label: config.name,
+                })),
+            ]}
+            onChange={setConfigId}
           />
-        ))}
+        )}
+        {kind === "push" ? (
+          <TextInput
+            label={text("允许的域名", "Allowed domains")}
+            placeholder="*.example.com"
+            value={allowDomains}
+            onChange={setAllowDomains}
+          />
+        ) : (
+          <Grid columns={2} gap={3}>
+            <TextInput
+              label={text("域名", "Domain")}
+              value={domain}
+              onChange={setDomain}
+            />
+            {!usingConfig && (
+              <TextInput
+                label={
+                  kind === "certd"
+                    ? text("Certd 地址", "Certd base URL")
+                    : text("证书地址", "Certificate URL")
+                }
+                placeholder={
+                  kind === "certd"
+                    ? "https://certd.example.com"
+                    : "https://example.com/bundle.json"
+                }
+                value={baseUrl}
+                onChange={setBaseUrl}
+              />
+            )}
+          </Grid>
+        )}
+        {kind === "certd" && !usingConfig && (
+          <Grid columns={2} gap={3}>
+            <TextInput label="keyId" value={keyId} onChange={setKeyId} />
+            <TextInput
+              label="keySecret"
+              type="password"
+              value={keySecret}
+              onChange={setKeySecret}
+            />
+          </Grid>
+        )}
+        {created?.plaintext ? (
+          <Card variant="muted" elevation="none">
+            <VStack gap={2}>
+              <Text weight="semibold">
+                {text("令牌只显示这一次", "This token is shown once")}
+              </Text>
+              <code className="block break-all rounded-md p-2 font-mono text-xs">
+                {created.plaintext}
+              </code>
+              <div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={text("我已保存", "Saved it")}
+                  onClick={onDone}
+                />
+              </div>
+            </VStack>
+          </Card>
+        ) : (
+          <HStack justify="end">
+            <Button
+              variant="secondary"
+              label={text("取消", "Cancel")}
+              isDisabled={create.isPending}
+              onClick={onClose}
+            />
+            <Button
+              variant="primary"
+              label={text("创建", "Create")}
+              isDisabled={!ready}
+              isLoading={create.isPending}
+              onClick={() => {
+                if (usingConfig) {
+                  create.mutate({
+                    __certdConfig: Number(configId),
+                    certificate_id: certificate.id,
+                    domain: domain.trim(),
+                  });
+                  return;
+                }
+                create.mutate({
+                  certificate_id: certificate.id,
+                  kind,
+                  name: `${kind}-${Date.now()}`,
+                  ...(kind === "push"
+                    ? {
+                        domains: allowDomains
+                          .split(",")
+                          .map((value) => value.trim())
+                          .filter(Boolean),
+                      }
+                    : {
+                        domain: domain.trim(),
+                        base_url: baseUrl.trim(),
+                        ...(kind === "certd"
+                          ? {
+                              key_id: keyId.trim(),
+                              key_secret: keySecret,
+                            }
+                          : {}),
+                      }),
+                });
+              }}
+            />
+          </HStack>
+        )}
       </VStack>
     </EditorDialog>
   );
@@ -961,11 +1633,130 @@ function ChannelRow({
   onDelete: () => void;
 }) {
   const { text } = useI18n();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(source.name);
+  const [domain, setDomain] = useState(source.domain);
+  const [baseUrl, setBaseUrl] = useState(source.base_url);
+  const [enabled, setEnabled] = useState(source.enabled);
+  const [keyId, setKeyId] = useState("");
+  const [keySecret, setKeySecret] = useState("");
+  const credentialIncomplete =
+    source.kind === "certd" &&
+    !!keyId.trim() !== !!keySecret.trim();
+  const save = useAction(
+    () =>
+      data(
+        updateSource(source.id, {
+          name: name.trim(),
+          enabled,
+          ...(source.kind === "push"
+            ? {}
+            : { domain: domain.trim(), base_url: baseUrl.trim() }),
+          ...(source.kind === "certd" && keyId.trim() && keySecret
+            ? { key_id: keyId.trim(), key_secret: keySecret }
+            : {}),
+        }),
+      ),
+    text("更新方式已保存", "Channel saved"),
+    () => setEditing(false),
+  );
   const kindLabel = {
     push: text("推送", "Push"),
     certd: text("Certd 拉取", "Certd pull"),
     url: text("URL 拉取", "URL pull"),
   }[source.kind];
+
+  if (editing) {
+    return (
+      <Card elevation="none">
+        <VStack gap={3}>
+          <Text weight="semibold">
+            {text("编辑", "Edit")} {kindLabel}
+          </Text>
+          <TextInput
+            label={text("名称", "Name")}
+            value={name}
+            onChange={setName}
+          />
+          {source.kind !== "push" && (
+            <Grid columns={2} gap={3}>
+              <TextInput
+                label={text("域名", "Domain")}
+                value={domain}
+                status={
+                  !domain.trim()
+                    ? {
+                        type: "error",
+                        message: text("请填写域名", "Domain is required"),
+                      }
+                    : undefined
+                }
+                onChange={setDomain}
+              />
+              <TextInput
+                label={source.kind === "certd" ? "Certd 地址" : text("证书地址", "Certificate URL")}
+                value={baseUrl}
+                placeholder="https://certd.example.com"
+                onChange={setBaseUrl}
+              />
+            </Grid>
+          )}
+          {source.kind === "certd" && (
+            <Grid columns={2} gap={3}>
+              <TextInput
+                label="keyId"
+                value={keyId}
+                placeholder={text("留空保持不变", "Leave blank to keep")}
+                onChange={setKeyId}
+              />
+              <TextInput
+                label="keySecret"
+                type="password"
+                value={keySecret}
+                placeholder={text("留空保持不变", "Leave blank to keep")}
+                onChange={setKeySecret}
+              />
+            </Grid>
+          )}
+          {credentialIncomplete && (
+            <Text color="primary">
+              {text(
+                "修改凭据时 keyId 与 keySecret 必须同时填写。",
+                "Fill both keyId and keySecret when changing credentials.",
+              )}
+            </Text>
+          )}
+          <Switch
+            label={text("启用自动更新", "Enable automatic updates")}
+            value={enabled}
+            onChange={setEnabled}
+          />
+          <HStack justify="end" gap={2}>
+            <Button
+              variant="secondary"
+              size="sm"
+              label={text("取消", "Cancel")}
+              isDisabled={save.isPending}
+              onClick={() => setEditing(false)}
+            />
+            <ActionButton
+              variant="primary"
+              size="sm"
+              busy={save.isPending}
+              disabled={
+                !name.trim() ||
+                credentialIncomplete ||
+                (source.kind !== "push" && !domain.trim())
+              }
+              onClick={() => save.mutate()}
+            >
+              {text("保存", "Save")}
+            </ActionButton>
+          </HStack>
+        </VStack>
+      </Card>
+    );
+  }
 
   return (
     <Card elevation="none">
@@ -990,6 +1781,21 @@ function ChannelRow({
             </Text>
           </VStack>
           <HStack gap={2} wrap="wrap">
+            <Button
+              variant="secondary"
+              size="sm"
+              label={text("编辑", "Edit")}
+              isDisabled={busy}
+              onClick={() => {
+                setName(source.name);
+                setDomain(source.domain);
+                setBaseUrl(source.base_url);
+                setEnabled(source.enabled);
+                setKeyId("");
+                setKeySecret("");
+                setEditing(true);
+              }}
+            />
             {source.kind !== "push" && (
               <Button
                 variant="secondary"

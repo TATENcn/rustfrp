@@ -299,7 +299,9 @@ pub fn create_router(state: ApiState, auth: impl AuthMiddleware) -> Router {
         )
         .route(
             "/api/v1/certificates/:id",
-            axum::routing::get(certificates::get).delete(certificates::delete),
+            axum::routing::get(certificates::get)
+                .patch(certificates::update)
+                .delete(certificates::delete),
         )
         .route(
             "/api/v1/certificates/pem",
@@ -329,6 +331,21 @@ pub fn create_router(state: ApiState, auth: impl AuthMiddleware) -> Router {
             "/api/v1/cert-ingest",
             axum::routing::get(cert_ingest_settings::get).put(cert_ingest_settings::update),
         )
+        // Reusable Certd connections; certificates attach a channel from one.
+        .route(
+            "/api/v1/certd-configs",
+            axum::routing::get(cert_ingest::list_certd_configs)
+                .post(cert_ingest::create_certd_config),
+        )
+        .route(
+            "/api/v1/certd-configs/:id",
+            axum::routing::put(cert_ingest::update_certd_config)
+                .delete(cert_ingest::delete_certd_config),
+        )
+        .route(
+            "/api/v1/certd-configs/:id/channels",
+            axum::routing::post(cert_ingest::create_certd_channel),
+        )
         // Channels: one resource for push tokens and pull sources.
         .route(
             "/api/v1/certificate-sources",
@@ -336,7 +353,7 @@ pub fn create_router(state: ApiState, auth: impl AuthMiddleware) -> Router {
         )
         .route(
             "/api/v1/certificate-sources/:id",
-            axum::routing::delete(cert_ingest::delete),
+            axum::routing::patch(cert_ingest::update).delete(cert_ingest::delete),
         )
         .route(
             "/api/v1/certificate-sources/:id/certificate",

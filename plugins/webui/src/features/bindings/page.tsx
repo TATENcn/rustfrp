@@ -8,6 +8,7 @@ import {
   startProfile,
   stopProfile,
 } from "@/api/profiles";
+import { getMetricsHistory } from "@/api/metrics";
 import type { FrpsProfile, LocalProxy } from "@/api/types";
 import {
   command,
@@ -37,12 +38,20 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
+import { formatBytes } from "@/i18n/format";
+import { trafficAnalysis } from "@/features/overview/traffic-data";
 
 export default function Bindings() {
   const { t, text } = useI18n(),
     profiles = useProfiles(),
     proxies = useProxies(),
     bindings = useBindings();
+  const metrics = useQuery({
+    queryKey: ["metrics"],
+    queryFn: () => data(getMetricsHistory()),
+    refetchInterval: (query) =>
+      query.state.fetchFailureCount ? 30000 : 5000,
+  });
   const [active, setActive] = useState<FrpsProfile | null>(null),
     [selected, setSelected] = useState<number[]>([]),
     [search, setSearch] = useState(""),
@@ -57,6 +66,14 @@ export default function Bindings() {
     t("profile.deleteSuccess"),
     () => setDeleting(null),
   );
+  const latestSample = metrics.data?.resources.at(-1);
+  const trafficCutoff =
+    (latestSample ? Date.parse(latestSample.timestamp) : Date.now()) -
+    60 * 60_000;
+  const collectionState = (profileId: number) =>
+    metrics.data?.traffic_collection?.profiles.find(
+      (profile) => profile.profile_id === profileId,
+    )?.state;
   const assigned = (id: number) =>
     (bindings.data ?? [])
       .filter((binding) => binding.profile_id === id && binding.enabled)
@@ -70,7 +87,6 @@ export default function Bindings() {
   return (
     <Page
       title={t("binding.assignments")}
-      description={t("binding.assignmentsDescription")}
       actions={
         <Button
           variant="primary"
@@ -81,11 +97,12 @@ export default function Bindings() {
       }
     >
       <ErrorState
-        error={profiles.error || proxies.error || bindings.error}
+        error={profiles.error || proxies.error || bindings.error || metrics.error}
         retry={() => {
           void profiles.refetch();
           void proxies.refetch();
           void bindings.refetch();
+          void metrics.refetch();
         }}
       />
       {profiles.isPending || proxies.isPending || bindings.isPending ? (
@@ -100,22 +117,29 @@ export default function Bindings() {
           />
         </EmptyState>
       ) : (
-        <VStack gap={3}>
-          {visible.map((profile) => (
-            <InstanceCard
-              key={profile.id}
-              profile={profile}
-              proxies={(proxies.data ?? []).filter((proxy) =>
-                assigned(profile.id!).includes(proxy.id!),
-              )}
-              onConfigure={() => {
-                setActive(profile);
-                setSelected(assigned(profile.id!));
-                setSearch("");
-              }}
-              onDelete={() => setDeleting(profile)}
-            />
-          ))}
+        <VStack gap={4}>
+          <VStack gap={3}>
+            {visible.map((profile) => (
+              <InstanceCard
+                key={profile.id}
+                profile={profile}
+                proxies={(proxies.data ?? []).filter((proxy) =>
+                  assigned(profile.id!).includes(proxy.id!),
+                )}
+                traffic={(metrics.data?.traffic ?? []).filter(
+                  (sample) => sample.profile_id === profile.id,
+                )}
+                trafficCutoff={trafficCutoff}
+                collectionState={collectionState(profile.id!)}
+                onConfigure={() => {
+                  setActive(profile);
+                  setSelected(assigned(profile.id!));
+                  setSearch("");
+                }}
+                onDelete={() => setDeleting(profile)}
+              />
+            ))}
+          </VStack>
         </VStack>
       )}
       <EditorDialog
@@ -225,15 +249,21 @@ export default function Bindings() {
 function InstanceCard({
   profile,
   proxies,
+  traffic,
+  trafficCutoff,
+  collectionState,
   onConfigure,
   onDelete,
 }: {
   profile: FrpsProfile;
   proxies: LocalProxy[];
+  traffic: import("@/api/types").TrafficSample[];
+  trafficCutoff: number;
+  collectionState?: string;
   onConfigure: () => void;
   onDelete: () => void;
 }) {
-  const { t, text } = useI18n();
+  const { t, text, locale } = useI18n();
   const runtime = useQuery({
     queryKey: ["runtime", profile.id],
     queryFn: () => data(getProfileRuntime(profile.id!)),
@@ -258,6 +288,13 @@ function InstanceCard({
     ? statuses.data.proxies.filter((proxy) => proxy.status === "running").length
     : undefined;
   const enabled = state?.enabled_proxy_count ?? proxies.length;
+  const trafficSummary = trafficAnalysis(traffic, trafficCutoff);
+  const trafficLabel =
+    collectionState === "collecting"
+      ? text("采集中", "Collecting")
+      : collectionState
+        ? text("采集不可用", "Unavailable")
+        : text("未采集", "Not collecting");
   const label = runtime.isPending
     ? text("正在连接", "Connecting")
     : runtime.error
@@ -331,6 +368,19 @@ function InstanceCard({
                   ? ` · ${live} ${text("在线", "live")}`
                   : ""}
               </Text>
+            </HStack>
+            <HStack gap={2} align="center">
+              <Text type="supporting">{text("流量", "Traffic")}</Text>
+              <Text hasTabularNumbers>
+                ↓ {formatBytes(trafficSummary.receivedTotal, locale)} · ↑{" "}
+                {formatBytes(trafficSummary.sentTotal, locale)}
+              </Text>
+              <Badge
+                variant={
+                  collectionState === "collecting" ? "success" : "neutral"
+                }
+                label={trafficLabel}
+              />
             </HStack>
           </HStack>
           <ErrorState
