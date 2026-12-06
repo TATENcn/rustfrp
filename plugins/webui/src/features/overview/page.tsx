@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getMetricsHistory } from "@/api/metrics";
 import { data, useStatus } from "@/hooks/api";
 import { useI18n } from "@/i18n";
 import { formatBytes, formatDuration, formatPercent } from "@/i18n/format";
-import { extrapolateUptime } from "@/stores/uptime";
 import { AppIcon, type IconName } from "@/components/icon/AppIcon";
 import {
   Choice,
@@ -22,14 +21,15 @@ import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { ProcessSidebar } from "./process-sidebar";
 import { MetricsChart, type ChartPoint } from "./metrics-chart";
-import { TrafficPanel } from "./traffic-panel";
 
 export default function Overview() {
   const { t, text, locale } = useI18n(),
     status = useStatus();
   const [period, setPeriod] = useState("60"),
     [metric, setMetric] = useState("cpu"),
-    [now, setNow] = useState(Date.now());
+    [now, setNow] = useState(Date.now()),
+    [displayUptime, setDisplayUptime] = useState(0);
+  const lastServerUptime = useRef<number | null>(null);
   const metrics = useQuery({
     queryKey: ["metrics"],
     queryFn: () => data(getMetricsHistory()),
@@ -38,10 +38,23 @@ export default function Overview() {
   });
   useEffect(() => {
     const timer = setInterval(() => {
-      if (!document.hidden) setNow(Date.now());
+      if (document.hidden) return;
+      setNow(Date.now());
+      setDisplayUptime((value) => value + 1);
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+  // Server polls can arrive a moment after the local tick, so taking the raw
+  // uptime each time makes the tile step backwards. Keep a monotonic local
+  // value and only reset it when the service itself restarted.
+  useEffect(() => {
+    const server = status.data?.uptime_secs;
+    if (server === undefined) return;
+    const previous = lastServerUptime.current;
+    if (previous === null || server + 5 < previous) setDisplayUptime(server);
+    else setDisplayUptime((value) => Math.max(value, server));
+    lastServerUptime.current = server;
+  }, [status.data?.uptime_secs]);
   const samples = metrics.data?.resources ?? [];
   const latest = samples.at(-1);
   const cutoff =
@@ -99,27 +112,17 @@ export default function Overview() {
     {
       label: text("运行时间", "Uptime"),
       value: status.data
-        ? formatDuration(
-            extrapolateUptime(
-              status.data.uptime_secs,
-              status.dataUpdatedAt,
-              now,
-            ),
-            locale,
-            { style: "narrow" },
-          )
+        ? formatDuration(displayUptime || status.data.uptime_secs, locale, {
+            style: "narrow",
+          })
         : "—",
-      hint: text("自服务启动以来", "Since the service started"),
+      hint: "",
       icon: "clock",
     },
   ];
   return (
     <Page
       title={t("nav.dashboard")}
-      description={text(
-        "查看连接、资源占用和网络流量。",
-        "Monitor your connections, resources, and network traffic.",
-      )}
       actions={
         <>
           <Button
@@ -170,7 +173,7 @@ export default function Overview() {
                       >
                         {tile.value}
                       </Text>
-                      <Text type="supporting">{tile.hint}</Text>
+                      {tile.hint && <Text type="supporting">{tile.hint}</Text>}
                     </VStack>
                   </Card>
                 ))}
@@ -187,12 +190,6 @@ export default function Overview() {
                       <Heading level={2}>
                         {text("资源趋势", "Resource activity")}
                       </Heading>
-                      <Text type="supporting">
-                        {text(
-                          "对比主机与 RustFRP 服务的资源使用情况。",
-                          "Host and RustFRP resource usage over time.",
-                        )}
-                      </Text>
                     </VStack>
                     <HStack gap={3} wrap="wrap" align="center">
                       <SegmentedControl
@@ -250,21 +247,8 @@ export default function Overview() {
                   />
                 </VStack>
               </Card>
-              <TrafficPanel
-                history={metrics.data}
-                cutoff={cutoff}
-                period={period}
-                onPeriodChange={setPeriod}
-                processes={status.data?.processes ?? []}
-              />
             </VStack>
           </div>
-          <Text type="supporting">
-            {text("每 5 秒更新指标", "Metrics update every 5 seconds")} ·{" "}
-            {status.dataUpdatedAt
-              ? new Date(status.dataUpdatedAt).toLocaleTimeString(locale)
-              : "—"}
-          </Text>
         </>
       )}
     </Page>

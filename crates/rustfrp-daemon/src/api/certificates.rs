@@ -97,6 +97,26 @@ pub struct ApplyFailure {
     pub error: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct UpdateCertificateRequest {
+    pub note: String,
+}
+
+/// Edit a certificate's operator note. Material and identity are untouched.
+pub async fn update(
+    State(state): State<ApiState>,
+    Extension(identity): Extension<AuthIdentity>,
+    Path(id): Path<i64>,
+    Json(request): Json<UpdateCertificateRequest>,
+) -> Result<Json<ApiResponse<rustfrp_client::cert::Certificate>>, ApiErrorResponse> {
+    let certificate = state
+        .db
+        .update_certificate_note(id, &identity.tenant, &request.note)
+        .await
+        .map_err(api_error)?;
+    Ok(Json(ApiResponse::ok(certificate)))
+}
+
 pub async fn list(
     State(state): State<ApiState>,
     Extension(identity): Extension<AuthIdentity>,

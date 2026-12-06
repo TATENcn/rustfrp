@@ -1,13 +1,17 @@
 import { useState, type ReactNode } from "react";
 import { useI18n } from "@/i18n";
 import { EmptyState } from "@/components/common/page";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { HStack } from "@astryxdesign/core/HStack";
 import { Pagination } from "@astryxdesign/core/Pagination";
+import { Selector } from "@astryxdesign/core/Selector";
 import { Table } from "@astryxdesign/core/Table";
-import { useTableSortable } from "@astryxdesign/core/Table";
-import type {
-  TableColumn,
-  TableSortState,
+import {
+  pixel,
+  useTableSortable,
+  type TableColumn,
 } from "@astryxdesign/core/Table";
+import type { TableSortState } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 
 export type Column<T> = {
@@ -16,9 +20,18 @@ export type Column<T> = {
   cell: (row: T) => ReactNode;
   sort?: (row: T) => string | number;
   align?: "start" | "center" | "end";
+  /** Pixel width, or an Astryx column width such as `proportional(2)`. */
+  width?: number | TableColumn<Record<string, unknown>>["width"];
 };
 
-const PAGE_SIZE = 10;
+export type Selection = {
+  /** Row keys currently selected, across pages. */
+  selected: string[];
+  onChange: (selected: string[]) => void;
+};
+
+const PAGE_SIZES = [10, 25, 50, 100] as const;
+const DEFAULT_PAGE_SIZE = PAGE_SIZES[0];
 
 export function DataTable<T>({
   rows,
@@ -26,15 +39,22 @@ export function DataTable<T>({
   rowKey,
   paginate = true,
   dense = false,
+  minWidth = 640,
+  selection,
 }: {
   rows: T[];
   columns: Column<T>[];
   rowKey: (row: T) => string | number;
   paginate?: boolean;
   dense?: boolean;
+  /** Keep wide tables scrollable instead of squeezing each cell. */
+  minWidth?: number;
+  /** Opt in to a checkbox column and page-level select all. */
+  selection?: Selection;
 }) {
   const { text } = useI18n();
   const [sort, setSort] = useState<TableSortState>([]);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const sortPlugin = useTableSortable({
     sort,
     onSortChange: setSort,
@@ -55,27 +75,79 @@ export function DataTable<T>({
           return active.direction === "ascending" ? result : -result;
         })
       : rows;
-  const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
   const [page, setPage] = useState(1);
   const current = Math.min(page, pages);
   const visible = paginate
-    ? sorted.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)
+    ? sorted.slice((current - 1) * pageSize, current * pageSize)
     : sorted;
 
-  const tableColumns: TableColumn<Record<string, unknown>>[] = columns.map(
-    (column) => ({
+  const selected = new Set(selection?.selected ?? []);
+  const visibleKeys = visible.map((row) => String(rowKey(row)));
+  const allVisibleSelected =
+    visibleKeys.length > 0 && visibleKeys.every((key) => selected.has(key));
+
+  const toggleVisible = (checked: boolean) => {
+    if (!selection) return;
+    const next = new Set(selected);
+    for (const key of visibleKeys) {
+      if (checked) next.add(key);
+      else next.delete(key);
+    }
+    selection.onChange([...next]);
+  };
+
+  const tableColumns: TableColumn<Record<string, unknown>>[] = [
+    ...(selection
+      ? [
+          {
+            key: "__select",
+            header: (
+              <CheckboxInput
+                label={text("全选", "Select all")}
+                isLabelHidden
+                value={allVisibleSelected}
+                onChange={toggleVisible}
+              />
+            ),
+            width: pixel(44),
+            renderCell: (row: Record<string, unknown>) => {
+              const key = String(rowKey(row as unknown as T));
+              return (
+                <CheckboxInput
+                  label={text("选择此行", "Select row")}
+                  isLabelHidden
+                  value={selected.has(key)}
+                  onChange={(checked) => {
+                    const next = new Set(selected);
+                    if (checked) next.add(key);
+                    else next.delete(key);
+                    selection?.onChange([...next]);
+                  }}
+                />
+              );
+            },
+          } satisfies TableColumn<Record<string, unknown>>,
+        ]
+      : []),
+    ...columns.map((column) => ({
       key: column.key,
       header: column.title,
       align: column.align,
       sortable: column.sort ? true : undefined,
-      renderCell: (row) => column.cell(row as unknown as T),
-    }),
-  );
+      width:
+        typeof column.width === "number"
+          ? pixel(column.width)
+          : column.width,
+      renderCell: (row: Record<string, unknown>) =>
+        column.cell(row as unknown as T),
+    })),
+  ];
 
   return (
     <>
       <div className="w-full overflow-x-auto">
-        <div className="min-w-[640px]">
+        <div style={{ minWidth }}>
           <Table
             data={visible as unknown as Record<string, unknown>[]}
             columns={tableColumns}
@@ -90,7 +162,7 @@ export function DataTable<T>({
           />
         </div>
       </div>
-      {paginate && sorted.length > PAGE_SIZE ? (
+      {paginate && sorted.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Text type="supporting">
             {text(
@@ -98,12 +170,31 @@ export function DataTable<T>({
               `${sorted.length} records`,
             )}
           </Text>
-          <Pagination
-            page={current}
-            totalItems={sorted.length}
-            pageSize={PAGE_SIZE}
-            onChange={setPage}
-          />
+          <HStack gap={2} align="center" wrap="wrap">
+            <Text type="supporting">{text("每页", "Rows")}</Text>
+            <Selector
+              label={text("每页条数", "Rows per page")}
+              isLabelHidden
+              value={String(pageSize)}
+              width={96}
+              options={PAGE_SIZES.map((size) => ({
+                value: String(size),
+                label: String(size),
+              }))}
+              onChange={(value) => {
+                if (value) {
+                  setPageSize(Number(value));
+                  setPage(1);
+                }
+              }}
+            />
+            <Pagination
+              page={current}
+              totalItems={sorted.length}
+              pageSize={pageSize}
+              onChange={setPage}
+            />
+          </HStack>
         </div>
       ) : null}
     </>

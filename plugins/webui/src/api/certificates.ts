@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost, apiPut } from '@/api/client'
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/api/client'
 import type { ApiEnvelope } from '@/api/types'
 
 /**
@@ -15,6 +15,7 @@ export interface Certificate {
   id: number
   tenant_id: string
   primary_domain: string
+  note: string
   sans: string[]
   issuer: string
   serial: string
@@ -66,6 +67,7 @@ export interface CertificateSource {
   id: number
   tenant_id: string
   certificate_id: number | null
+  certd_config_id?: number | null
   kind: SourceKind
   name: string
   domain: string
@@ -120,6 +122,53 @@ export interface PullReport {
   message: string
 }
 
+export interface CertdConfig {
+  id: number
+  tenant_id: string
+  name: string
+  base_url: string
+  has_secret: boolean
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface CertdConfigInput {
+  name: string
+  base_url: string
+  key_id?: string
+  key_secret?: string
+  enabled?: boolean
+}
+
+export function listCertdConfigs(): Promise<ApiEnvelope<CertdConfig[]>> {
+  return apiGet<CertdConfig[]>('/certd-configs')
+}
+
+export function createCertdConfig(
+  body: CertdConfigInput,
+): Promise<ApiEnvelope<CertdConfig>> {
+  return apiPost<CertdConfig>('/certd-configs', body)
+}
+
+export function updateCertdConfig(
+  id: number,
+  body: CertdConfigInput,
+): Promise<ApiEnvelope<CertdConfig>> {
+  return apiPut<CertdConfig>(`/certd-configs/${id}`, body)
+}
+
+export function deleteCertdConfig(id: number): Promise<ApiEnvelope<null>> {
+  return apiDelete(`/certd-configs/${id}`)
+}
+
+export function createCertdChannel(
+  configId: number,
+  body: { certificate_id?: number; domain?: string },
+): Promise<ApiEnvelope<CreatedSource>> {
+  return apiPost<CreatedSource>(`/certd-configs/${configId}/channels`, body)
+}
+
 export function listCertificates(params?: {
   expiring_within?: number
   domain?: string
@@ -150,6 +199,13 @@ export function importFromPath(body: {
 
 export function applyCertificate(id: number): Promise<ApiEnvelope<ApplyReport>> {
   return apiPost<ApplyReport>(`/certificates/${id}/apply`)
+}
+
+export function updateCertificate(
+  id: number,
+  body: { note: string },
+): Promise<ApiEnvelope<Certificate>> {
+  return apiPatch<Certificate>(`/certificates/${id}`, body)
 }
 
 export function deleteCertificate(id: number): Promise<ApiEnvelope<null>> {
@@ -184,6 +240,21 @@ export function createSource(body: SourceInput): Promise<ApiEnvelope<CreatedSour
 
 export function deleteSource(id: number): Promise<ApiEnvelope<null>> {
   return apiDelete(`/certificate-sources/${id}`)
+}
+
+/** Edit a channel's name, target, endpoint, credentials, or enabled state. */
+export function updateSource(
+  id: number,
+  body: {
+    name?: string
+    domain?: string
+    base_url?: string
+    key_id?: string
+    key_secret?: string
+    enabled?: boolean
+  },
+): Promise<ApiEnvelope<CertificateSource>> {
+  return apiPatch<CertificateSource>(`/certificate-sources/${id}`, body)
 }
 
 /** Attach to a certificate, or detach with `null`. */

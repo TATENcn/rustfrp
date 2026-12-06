@@ -66,6 +66,8 @@ pub struct CertificateSource {
     pub tenant_id: String,
     /// `None` for a channel not yet attached to a certificate.
     pub certificate_id: Option<i64>,
+    /// Reusable Certd connection this channel was created from, if any.
+    pub certd_config_id: Option<i64>,
     pub kind: SourceKind,
     pub name: String,
     /// The domain this channel is expected to serve. For a push token this is
@@ -99,6 +101,32 @@ pub struct CreatedSource {
     pub plaintext: Option<String>,
 }
 
+/// A reusable Certd connection. The credentials are write-only.
+#[derive(Debug, Clone, Serialize)]
+pub struct CertdConfig {
+    pub id: i64,
+    pub tenant_id: String,
+    pub name: String,
+    pub base_url: String,
+    pub has_secret: bool,
+    pub enabled: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Fields accepted when creating or editing a Certd configuration.
+#[derive(Debug, Deserialize)]
+pub struct CertdConfigInput {
+    pub name: String,
+    pub base_url: String,
+    #[serde(default)]
+    pub key_id: Option<String>,
+    #[serde(default)]
+    pub key_secret: Option<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
 /// Fields accepted when creating a channel.
 #[derive(Debug, Deserialize)]
 pub struct SourceInput {
@@ -126,6 +154,25 @@ fn default_true() -> bool {
     true
 }
 
+/// Fields accepted when editing a channel. Every field is optional so the UI
+/// can submit only what the operator changed; credentials are re-encrypted only
+/// when both are supplied.
+#[derive(Debug, Deserialize, Default)]
+pub struct SourceUpdate {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub domain: Option<String>,
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub key_id: Option<String>,
+    #[serde(default)]
+    pub key_secret: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
 /// Stored secret payload. No `Serialize`, so it cannot reach a response.
 #[derive(Debug, Deserialize, Default)]
 pub struct SourceSecret {
@@ -150,7 +197,7 @@ pub fn token_digest(token: &str) -> String {
 const SOURCE_COLUMNS: &str = "id, tenant_id, certificate_id, kind, name, domain, base_url,
      domains_json, enc_secret, token_sha256, is_primary, enabled, expires_at, revoked_at,
      last_used_at, use_count, last_run_at, last_status, last_error, next_run_at,
-     created_at, updated_at";
+     created_at, updated_at, certd_config_id";
 
 /// Digest lookup row: id, tenant, allowed domains, certificate, name, expiry,
 /// revocation.
@@ -175,30 +222,287 @@ pub struct TokenGrant {
 }
 
 impl Database {
+    /// All reusable Certd connections for a tenant.
+    pub async fn list_certd_configs(&self, tenant: &str) -> Result<Vec<CertdConfig>> {
+        let conn = self.lock().await;
+        let mut stmt = conn.prepare(
+            "SELECT id, tenant_id, name, base_url, enc_secret, enabled,
+                    created_at, updated_at
+               FROM certd_config
+              WHERE tenant_id = ?1
+              ORDER BY name, id",
+        )?;
+        let rows = stmt.query_map(params![tenant], row_to_certd_config)?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub async fn certd_config(&self, id: i64, tenant: &str) -> Result<CertdConfig> {
+        let conn = self.lock().await;
+        conn.query_row(
+            "SELECT id, tenant_id, name, base_url, enc_secret, enabled,
+                    created_at, updated_at
+               FROM certd_config
+              WHERE id = ?1 AND tenant_id = ?2",
+            params![id, tenant],
+            row_to_certd_config,
+        )
+        .optional()?
+        .ok_or(ClientError::RecordNotFound {
+            table: "certd_config".into(),
+            id,
+        })
+    }
+
+    async fn certd_config_with_secret(
+        &self,
+        id: i64,
+        tenant: &str,
+    ) -> Result<(CertdConfig, Option<Vec<u8>>)> {
+        let conn = self.lock().await;
+        let (config, secret) = conn
+            .query_row(
+                "SELECT id, tenant_id, name, base_url, enc_secret, enabled,
+                        created_at, updated_at
+                   FROM certd_config
+                  WHERE id = ?1 AND tenant_id = ?2",
+                params![id, tenant],
+                |row| {
+                    Ok((
+                        certd_config_from_row(row)?,
+                        row.get::<_, Option<Vec<u8>>>(4)?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or(ClientError::RecordNotFound {
+                table: "certd_config".into(),
+                id,
+            })?;
+        Ok((config, secret))
+    }
+
+    pub async fn create_certd_config(
+        &self,
+        tenant: &str,
+        input: CertdConfigInput,
+    ) -> Result<CertdConfig> {
+        let name = input.name.trim();
+        let base_url = input.base_url.trim();
+        if name.is_empty() {
+            return Err(ClientError::ConfigValidation(
+                "Certd configuration name cannot be empty".into(),
+            ));
+        }
+        if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
+            return Err(ClientError::ConfigValidation(
+                "Certd base URL must start with http:// or https://".into(),
+            ));
+        }
+        let key_id = input.key_id.as_deref().map(str::trim).unwrap_or("");
+        if key_id.is_empty() || input.key_secret.as_deref().unwrap_or("").is_empty() {
+            return Err(ClientError::ConfigValidation(
+                "a Certd configuration requires key_id and key_secret".into(),
+            ));
+        }
+        let mut payload = serde_json::Map::new();
+        payload.insert("key_id".into(), key_id.into());
+        payload.insert(
+            "key_secret".into(),
+            input.key_secret.as_deref().unwrap_or("").into(),
+        );
+        let json = serde_json::to_vec(&payload)
+            .map_err(|e| ClientError::ConfigValidation(e.to_string()))?;
+        let encrypted = self.cert_cipher()?.encrypt(&json)?;
+        let now = chrono::Utc::now().to_rfc3339();
+        let id = {
+            let conn = self.lock().await;
+            conn.execute(
+                "INSERT INTO certd_config
+                    (tenant_id, name, base_url, enc_secret, enabled, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                params![tenant, name, base_url, encrypted, input.enabled as i32, now],
+            )?;
+            conn.last_insert_rowid()
+        };
+        self.certd_config(id, tenant).await
+    }
+
+    pub async fn update_certd_config(
+        &self,
+        id: i64,
+        tenant: &str,
+        input: CertdConfigInput,
+    ) -> Result<CertdConfig> {
+        let name = input.name.trim();
+        let base_url = input.base_url.trim();
+        if name.is_empty() {
+            return Err(ClientError::ConfigValidation(
+                "Certd configuration name cannot be empty".into(),
+            ));
+        }
+        if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
+            return Err(ClientError::ConfigValidation(
+                "Certd base URL must start with http:// or https://".into(),
+            ));
+        }
+        let secret = match (
+            input.key_id.as_deref().map(str::trim),
+            input.key_secret.as_deref(),
+        ) {
+            (None, None) => None,
+            (Some(key_id), Some(key_secret)) if !key_id.is_empty() && !key_secret.is_empty() => {
+                let mut payload = serde_json::Map::new();
+                payload.insert("key_id".into(), key_id.into());
+                payload.insert("key_secret".into(), key_secret.into());
+                let json = serde_json::to_vec(&payload)
+                    .map_err(|e| ClientError::ConfigValidation(e.to_string()))?;
+                Some(self.cert_cipher()?.encrypt(&json)?)
+            }
+            _ => {
+                return Err(ClientError::ConfigValidation(
+                    "key_id and key_secret must both be supplied when changing credentials".into(),
+                ));
+            }
+        };
+        let now = chrono::Utc::now().to_rfc3339();
+        {
+            let conn = self.lock().await;
+            let updated = conn.execute(
+                "UPDATE certd_config
+                    SET name = ?1, base_url = ?2, enabled = ?3,
+                        enc_secret = COALESCE(?4, enc_secret), updated_at = ?5
+                  WHERE id = ?6 AND tenant_id = ?7",
+                params![
+                    name,
+                    base_url,
+                    input.enabled as i32,
+                    secret,
+                    now,
+                    id,
+                    tenant
+                ],
+            )?;
+            if updated == 0 {
+                return Err(ClientError::RecordNotFound {
+                    table: "certd_config".into(),
+                    id,
+                });
+            }
+            // Snapshot semantics: only future channels are fully independent;
+            // already created channels follow the connection while it exists.
+            conn.execute(
+                "UPDATE certificate_source
+                    SET name = ?1,
+                        base_url = ?2,
+                        enc_secret = COALESCE(?3, enc_secret),
+                        updated_at = ?4
+                  WHERE certd_config_id = ?5 AND tenant_id = ?6",
+                params![name, base_url, secret, now, id, tenant],
+            )?;
+        }
+        self.certd_config(id, tenant).await
+    }
+
+    pub async fn delete_certd_config(&self, id: i64, tenant: &str) -> Result<()> {
+        let conn = self.lock().await;
+        conn.execute(
+            "UPDATE certificate_source SET certd_config_id = NULL
+              WHERE certd_config_id = ?1 AND tenant_id = ?2",
+            params![id, tenant],
+        )?;
+        let deleted = conn.execute(
+            "DELETE FROM certd_config WHERE id = ?1 AND tenant_id = ?2",
+            params![id, tenant],
+        )?;
+        if deleted == 0 {
+            return Err(ClientError::RecordNotFound {
+                table: "certd_config".into(),
+                id,
+            });
+        }
+        Ok(())
+    }
+
     /// Create a channel. A push channel returns its plaintext token exactly once.
     pub async fn create_source(&self, tenant: &str, input: SourceInput) -> Result<CreatedSource> {
-        validate_source_input(&input)?;
+        self.create_source_inner(tenant, input, None, None).await
+    }
+
+    /// Create a channel from a reusable Certd configuration. The channel keeps
+    /// its own copy so it survives config deletion; config edits update all
+    /// channels still linked to it.
+    pub async fn create_source_from_certd_config(
+        &self,
+        tenant: &str,
+        config_id: i64,
+        certificate_id: Option<i64>,
+        domain: Option<String>,
+    ) -> Result<CreatedSource> {
+        let (config, secret) = self.certd_config_with_secret(config_id, tenant).await?;
+        if !config.enabled {
+            return Err(ClientError::ConfigValidation(
+                "this Certd configuration is disabled".into(),
+            ));
+        }
+        let target = match domain.map(|value| value.trim().to_ascii_lowercase()) {
+            Some(value) if !value.is_empty() => value,
+            _ => match certificate_id {
+                Some(id) => self.certificate_in_tenant(id, tenant).await?.primary_domain,
+                None => {
+                    return Err(ClientError::ConfigValidation(
+                        "a Certd channel needs the domain it serves".into(),
+                    ));
+                }
+            },
+        };
+        let input = SourceInput {
+            certificate_id,
+            kind: SourceKind::Certd,
+            name: config.name.clone(),
+            domain: target,
+            base_url: config.base_url.clone(),
+            domains: Vec::new(),
+            key_id: None,
+            key_secret: None,
+            enabled: true,
+        };
+        self.create_source_inner(tenant, input, secret, Some(config_id))
+            .await
+    }
+
+    async fn create_source_inner(
+        &self,
+        tenant: &str,
+        input: SourceInput,
+        secret_override: Option<Vec<u8>>,
+        certd_config_id: Option<i64>,
+    ) -> Result<CreatedSource> {
+        validate_source_input(&input, secret_override.is_none())?;
 
         let cipher = self.cert_cipher()?;
-        let secret = SourceSecret {
-            key_id: input.key_id.clone(),
-            key_secret: input.key_secret.clone(),
-        };
-        let enc_secret = if secret.key_id.is_none() && secret.key_secret.is_none() {
-            None
+        let enc_secret = if let Some(secret) = secret_override {
+            Some(secret)
         } else {
-            // Built as an explicit map so `SourceSecret` never needs `Serialize`:
-            // the only shape that can reach a response carries `has_secret`.
-            let mut payload = serde_json::Map::new();
-            if let Some(key_id) = &secret.key_id {
-                payload.insert("key_id".into(), key_id.clone().into());
+            let secret = SourceSecret {
+                key_id: input.key_id.clone(),
+                key_secret: input.key_secret.clone(),
+            };
+            if secret.key_id.is_none() && secret.key_secret.is_none() {
+                None
+            } else {
+                // Built as an explicit map so `SourceSecret` never needs `Serialize`:
+                // the only shape that can reach a response carries `has_secret`.
+                let mut payload = serde_json::Map::new();
+                if let Some(key_id) = &secret.key_id {
+                    payload.insert("key_id".into(), key_id.clone().into());
+                }
+                if let Some(key_secret) = &secret.key_secret {
+                    payload.insert("key_secret".into(), key_secret.clone().into());
+                }
+                let json = serde_json::to_vec(&payload)
+                    .map_err(|e| ClientError::ConfigValidation(e.to_string()))?;
+                Some(cipher.encrypt(&json)?)
             }
-            if let Some(key_secret) = &secret.key_secret {
-                payload.insert("key_secret".into(), key_secret.clone().into());
-            }
-            let json = serde_json::to_vec(&payload)
-                .map_err(|e| ClientError::ConfigValidation(e.to_string()))?;
-            Some(cipher.encrypt(&json)?)
         };
 
         // A push channel's allowlist is required and normalised; a pull channel
@@ -281,8 +585,9 @@ impl Database {
             conn.execute(
                 "INSERT INTO certificate_source
                     (tenant_id, certificate_id, kind, name, domain, base_url, enc_secret,
-                     domains_json, token_sha256, is_primary, enabled, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10, ?11, ?11)",
+                     domains_json, token_sha256, is_primary, enabled, created_at, updated_at,
+                     certd_config_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10, ?11, ?11, ?12)",
                 params![
                     tenant,
                     certificate_id,
@@ -295,6 +600,7 @@ impl Database {
                     token_sha256,
                     input.enabled as i32,
                     now,
+                    certd_config_id,
                 ],
             )?;
             conn.last_insert_rowid()
@@ -310,6 +616,123 @@ impl Database {
             source: self.source(id, tenant).await?,
             plaintext,
         })
+    }
+
+    /// Edit a channel's display name, target, endpoint, credentials, or enabled
+    /// state. Kind and attached certificate are deliberately not editable: those
+    /// decide which certificate the channel may replace.
+    pub async fn update_source(
+        &self,
+        id: i64,
+        tenant: &str,
+        input: SourceUpdate,
+    ) -> Result<CertificateSource> {
+        let current = self.source(id, tenant).await?;
+        let name = input
+            .name
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or(current.name.as_str());
+        if name.is_empty() {
+            return Err(ClientError::ConfigValidation(
+                "certificate source name cannot be empty".into(),
+            ));
+        }
+        let domain_changed = input.domain.is_some();
+        let domain = input
+            .domain
+            .as_deref()
+            .map(|value| value.trim().to_ascii_lowercase())
+            .unwrap_or_else(|| current.domain.clone());
+        let base_url = input
+            .base_url
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or(current.base_url.as_str())
+            .to_string();
+
+        if current.kind.is_pull() {
+            if domain.is_empty() {
+                return Err(ClientError::ConfigValidation(
+                    "a pull source needs the domain it serves".into(),
+                ));
+            }
+            if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
+                return Err(ClientError::ConfigValidation(
+                    "pull source base URL must start with http:// or https://".into(),
+                ));
+            }
+            if domain_changed {
+                if let Some(certificate_id) = current.certificate_id {
+                    let certificate = self.certificate_in_tenant(certificate_id, tenant).await?;
+                    if certificate.material_id.is_some() {
+                        let served = crate::cert::domain::served_domains(
+                            &certificate.sans,
+                            &certificate.primary_domain,
+                        );
+                        if !served
+                            .iter()
+                            .any(|san| crate::cert::domain::covers(san, &domain))
+                        {
+                            return Err(ClientError::ConfigValidation(format!(
+                                "the certificate serves {}, which does not cover the channel's domain {}",
+                                served.join(", "),
+                                domain
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+
+        let secret = match (
+            input.key_id.as_deref().map(str::trim),
+            input.key_secret.as_deref(),
+        ) {
+            (None, None) => None,
+            (Some(key_id), Some(key_secret)) if !key_id.is_empty() && !key_secret.is_empty() => {
+                let mut payload = serde_json::Map::new();
+                payload.insert("key_id".into(), key_id.into());
+                payload.insert("key_secret".into(), key_secret.into());
+                let json = serde_json::to_vec(&payload)
+                    .map_err(|e| ClientError::ConfigValidation(e.to_string()))?;
+                Some(self.cert_cipher()?.encrypt(&json)?)
+            }
+            _ => {
+                return Err(ClientError::ConfigValidation(
+                    "key_id and key_secret must both be supplied when changing credentials".into(),
+                ));
+            }
+        };
+
+        let enabled = input.enabled.unwrap_or(current.enabled);
+        let now = chrono::Utc::now().to_rfc3339();
+        {
+            let conn = self.lock().await;
+            let updated = conn.execute(
+                "UPDATE certificate_source
+                    SET name = ?1, domain = ?2, base_url = ?3, enabled = ?4,
+                        enc_secret = COALESCE(?5, enc_secret), updated_at = ?6
+                  WHERE id = ?7 AND tenant_id = ?8",
+                params![
+                    name,
+                    domain,
+                    base_url,
+                    enabled as i32,
+                    secret,
+                    now,
+                    id,
+                    tenant
+                ],
+            )?;
+            if updated == 0 {
+                return Err(ClientError::RecordNotFound {
+                    table: "certificate_source".into(),
+                    id,
+                });
+            }
+        }
+        self.source(id, tenant).await
     }
 
     /// All channels for a tenant, optionally filtered to one certificate.
@@ -642,10 +1065,28 @@ fn row_to_source(row: &rusqlite::Row<'_>) -> rusqlite::Result<CertificateSource>
         next_run_at: row.get(19)?,
         created_at: row.get(20)?,
         updated_at: row.get(21)?,
+        certd_config_id: row.get(22)?,
     })
 }
 
-fn validate_source_input(input: &SourceInput) -> Result<()> {
+fn row_to_certd_config(row: &rusqlite::Row<'_>) -> rusqlite::Result<CertdConfig> {
+    certd_config_from_row(row)
+}
+
+fn certd_config_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CertdConfig> {
+    Ok(CertdConfig {
+        id: row.get(0)?,
+        tenant_id: row.get(1)?,
+        name: row.get(2)?,
+        base_url: row.get(3)?,
+        has_secret: row.get::<_, Option<Vec<u8>>>(4)?.is_some(),
+        enabled: row.get::<_, i64>(5)? != 0,
+        created_at: row.get(6)?,
+        updated_at: row.get(7)?,
+    })
+}
+
+fn validate_source_input(input: &SourceInput, require_credentials: bool) -> Result<()> {
     if input.name.trim().is_empty() {
         return Err(ClientError::ConfigValidation(
             "certificate source name cannot be empty".into(),
@@ -667,7 +1108,8 @@ fn validate_source_input(input: &SourceInput) -> Result<()> {
                     "pull source base URL must start with http:// or https://".into(),
                 ));
             }
-            if input.kind == SourceKind::Certd
+            if require_credentials
+                && input.kind == SourceKind::Certd
                 && (input.key_id.as_deref().unwrap_or("").is_empty()
                     || input.key_secret.as_deref().unwrap_or("").is_empty())
             {
