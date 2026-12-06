@@ -47,7 +47,7 @@
   "proxy.copySuccess": "已复制 {count} 个映射地址",
   "proxy.copyFailed": "复制失败，请检查浏览器剪贴板权限",
   "proxy.noMappedAddress": "该代理尚无可复制的服务端映射地址",
-  "proxy.batchCreate": "批量端口",
+  "proxy.batchCreate": "批量创建代理",
   "proxy.batchPorts": "端口列表或区间",
   "proxy.batchPortsHint": "本地与远程使用相同端口；单次最多创建 100 个代理。",
   "proxy.batchPortsPlaceholder": "例如：22, 80, 8000-8010",

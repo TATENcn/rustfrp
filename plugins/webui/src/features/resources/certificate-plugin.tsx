@@ -7,7 +7,7 @@ import { useI18n } from "@/i18n";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Selector } from "@astryxdesign/core/Selector";
-import { Text } from "@astryxdesign/core/Text";
+import { Switch } from "@astryxdesign/core/Switch";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
@@ -26,10 +26,15 @@ import { Heading } from "@astryxdesign/core/Heading";
  */
 export function CertificatePluginEditor({
   value,
+  localIp,
+  localPort,
   busy,
   onChange,
 }: {
   value: unknown;
+  /** The proxy's local service; the plugin backend defaults to this address. */
+  localIp?: string;
+  localPort?: number;
   busy?: boolean;
   onChange: (next: unknown) => void;
 }) {
@@ -55,13 +60,31 @@ export function CertificatePluginEditor({
   const type = String(object.type ?? "");
   // `tls2raw` terminates TLS in frpc and forwards raw bytes to a plain TCP
   // backend, so it holds the same `crtPath` / `keyPath` pair as the HTTPS pair.
-  if (type !== "https2http" && type !== "https2https" && type !== "tls2raw") {
-    return null;
-  }
-
+  const isCertificatePlugin =
+    type === "https2http" || type === "https2https" || type === "tls2raw";
   const crtPath = String(object.crtPath ?? "");
   const keyPath = String(object.keyPath ?? "");
   const localAddr = String(object.localAddr ?? "");
+  const derivedAddr =
+    localIp && localPort && localPort > 0 ? `${localIp}:${localPort}` : "";
+  // A plugin created before this editor existed, or one whose backend was
+  // customised, keeps its own address. A blank or matching value follows the
+  // proxy's local IP and port, so the fields at the top of the form stay real.
+  const [linked, setLinked] = useState(
+    () => !localAddr || (!!derivedAddr && localAddr === derivedAddr),
+  );
+  useEffect(() => {
+    if (
+      !isCertificatePlugin ||
+      !linked ||
+      !derivedAddr ||
+      localAddr === derivedAddr
+    )
+      return;
+    onChange({ ...object, localAddr: derivedAddr });
+  }, [derivedAddr, isCertificatePlugin, linked, localAddr, object, onChange]);
+
+  if (!isCertificatePlugin) return null;
 
   /** Default directory this editor assigns to one certificate's material. */
   const directoryFor = (domain: string) =>
@@ -88,19 +111,11 @@ export function CertificatePluginEditor({
   return (
     <Card elevation="none">
       <VStack gap={4}>
-        <VStack gap={1}>
-          <Heading level={4}>
-            {type === "tls2raw"
-              ? text("证书（tls2raw）", "Certificate (tls2raw)")
-              : text("证书（https2http）", "Certificate (https2http)")}
-          </Heading>
-          <Text type="supporting">
-            {text(
-              "frps 只按 SNI 转发，TLS 在 frpc 侧终止；这里指定 frpc 读取的证书文件。导入证书后到「证书」页绑定即可自动填写。",
-              "frps only routes by SNI and TLS terminates at frpc, so these are the files frpc reads. Import a certificate and bind it on the Certificates page to fill them in.",
-            )}
-          </Text>
-        </VStack>
+        <Heading level={4}>
+          {type === "tls2raw"
+            ? text("证书（tls2raw）", "Certificate (tls2raw)")
+            : text("证书（https2http）", "Certificate (https2http)")}
+        </Heading>
 
         <Selector
           label={text("已导入的证书", "Imported certificate")}
@@ -111,10 +126,6 @@ export function CertificatePluginEditor({
             value: String(certificate.id),
             label: `${certificate.primary_domain} · ${certificate.days_remaining}d`,
           }))}
-          description={text(
-            "选择后填入默认路径；实际生效需要先在证书页完成绑定。",
-            "Selecting fills in the default paths. Making it live still requires a binding on the Certificates page.",
-          )}
           onChange={(id) => {
             const certificate = (certificates.data ?? []).find(
               (candidate) => String(candidate.id) === id,
@@ -140,35 +151,55 @@ export function CertificatePluginEditor({
           />
         </div>
 
-        <TextInput
-          label="localAddr"
-          isDisabled={busy}
-          value={localAddr}
-          placeholder="127.0.0.1:8080"
-          description={
-            type === "tls2raw"
-              ? text(
-                  "tls2raw 以明文 TCP 回源（如 DNS、MySQL、SMTP），TLS 只在 frpc 侧终止。",
-                  "tls2raw forwards plain TCP to the backend (DNS, MySQL, SMTP); TLS terminates only at frpc.",
-                )
-              : text(
-                  "也可以填 https2https，让 frpc 以 TLS 回源。",
-                  "Use https2https to have frpc speak TLS to the local service.",
-                )
-          }
-          onChange={(next) => patch({ localAddr: next })}
-        />
-
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          label={text("重置为 https2http", "Reset to https2http")}
-          isDisabled={busy}
-          onClick={() =>
-            onChange({ type: "https2http", localAddr: "127.0.0.1:80" })
-          }
-        />
+        <VStack gap={2}>
+          <Switch
+            label={text(
+              "使用上方填写的本地 IP 和端口",
+              "Use the local IP and port above",
+            )}
+            value={linked}
+            isDisabled={busy}
+            onChange={(next) => {
+              setLinked(next);
+              if (next && derivedAddr)
+                patch({ localAddr: derivedAddr });
+            }}
+          />
+          <TextInput
+            label={text("回源地址（localAddr）", "Backend address (localAddr)")}
+            isDisabled={busy}
+            isReadOnly={linked}
+            value={linked ? derivedAddr : localAddr}
+            placeholder="127.0.0.1:8080"
+            status={
+              !linked && !localAddr.trim()
+                ? {
+                    type: "error",
+                    message: text(
+                      "插件必须指定回源地址",
+                      "The plugin needs a backend address",
+                    ),
+                  }
+                : undefined
+            }
+            onChange={(next) => patch({ localAddr: next })}
+          />
+          {!linked && derivedAddr && (
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                label={text("改回使用上方本地地址", "Use the local address above")}
+                isDisabled={busy}
+                onClick={() => {
+                  setLinked(true);
+                  patch({ localAddr: derivedAddr });
+                }}
+              />
+            </div>
+          )}
+        </VStack>
       </VStack>
     </Card>
   );
@@ -178,10 +209,13 @@ export function CertificatePluginEditor({
  * first-class rows; anything else is still reachable through the JSON box. */
 export function PluginTypeControl({
   value,
+  localAddr,
   busy,
   onChange,
 }: {
   value: unknown;
+  /** Backend address proposed when a certificate plugin is selected. */
+  localAddr?: string;
   busy?: boolean;
   onChange: (next: unknown) => void;
 }) {
@@ -207,23 +241,20 @@ export function PluginTypeControl({
         { label: "socks5", value: "socks5" },
         { label: "static_file", value: "static_file" },
       ]}
-      description={text(
-        "清空即可移除插件配置。",
-        "Choose “No plugin” to remove the plugin configuration.",
-      )}
-      onChange={(next) =>
-        onChange(
-          next === null || next === ""
-            ? null
-            : {
-                ...object,
-                type: next,
-                localAddr:
-                  object.localAddr ??
-                  (next === "https2http" ? "127.0.0.1:80" : ""),
-              },
-        )
-      }
+      onChange={(next) => {
+        if (next === null || next === "") {
+          onChange(null);
+          return;
+        }
+        const certificatePlugin = ["https2http", "https2https", "tls2raw"].includes(next);
+        onChange({
+          ...object,
+          type: next,
+          ...(certificatePlugin
+            ? { localAddr: object.localAddr || localAddr || "" }
+            : {}),
+        });
+      }}
       htmlName={`${id}-plugin-type`}
     />
   );
@@ -269,9 +300,6 @@ export function JsonTextArea({
       rows={8}
       value={draft}
       status={error ? { type: "error", message: error } : undefined}
-      description={
-        error ? undefined : text("留空表示不使用插件。", "Leave empty for no plugin.")
-      }
       onChange={(next) => {
         setDraft(next);
         if (!next.trim()) {

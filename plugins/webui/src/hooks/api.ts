@@ -62,14 +62,14 @@ export function useBindings() {
 export function useAction<T>(
   fn: (value: T) => Promise<unknown>,
   success?: string,
-  onSuccess?: () => void,
+  onSuccess?: (value: T) => void,
 ) {
   const client = useQueryClient();
   const showToast = useToast();
   return useMutation({
     mutationFn: fn,
-    onSuccess: async () => {
-      onSuccess?.();
+    onSuccess: async (value) => {
+      onSuccess?.(value as T);
       if (success) showToast({ body: success });
       await client.invalidateQueries();
     },

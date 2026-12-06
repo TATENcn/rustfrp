@@ -55,6 +55,7 @@ struct CertificateRow {
     id: i64,
     tenant_id: String,
     primary_domain: String,
+    note: String,
     created_at: String,
     updated_at: String,
     material_id: Option<i64>,
@@ -78,7 +79,7 @@ impl CertificateRow {
     /// last: a reissue can legitimately have an earlier `not_after` (a shorter
     /// validity), and trusting the date would silently keep serving the old
     /// bundle. Explain the choice where it is made, once.
-    const SELECT: &'static str = "SELECT c.id, c.tenant_id, c.primary_domain,
+    const SELECT: &'static str = "SELECT c.id, c.tenant_id, c.primary_domain, c.note,
                 c.created_at, c.updated_at,
                 m.id, m.fingerprint_sha256, m.sans_json, m.issuer, m.serial,
                 m.key_algo, m.not_before, m.not_after, m.source, m.source_detail
@@ -93,18 +94,19 @@ impl CertificateRow {
             id: row.get(0)?,
             tenant_id: row.get(1)?,
             primary_domain: row.get(2)?,
-            created_at: row.get(3)?,
-            updated_at: row.get(4)?,
-            material_id: row.get(5)?,
-            fingerprint_sha256: row.get(6)?,
-            sans_json: row.get(7)?,
-            issuer: row.get(8)?,
-            serial: row.get(9)?,
-            key_algo: row.get(10)?,
-            not_before: row.get(11)?,
-            not_after: row.get(12)?,
-            source: row.get(13)?,
-            source_detail: row.get(14)?,
+            note: row.get(3)?,
+            created_at: row.get(4)?,
+            updated_at: row.get(5)?,
+            material_id: row.get(6)?,
+            fingerprint_sha256: row.get(7)?,
+            sans_json: row.get(8)?,
+            issuer: row.get(9)?,
+            serial: row.get(10)?,
+            key_algo: row.get(11)?,
+            not_before: row.get(12)?,
+            not_after: row.get(13)?,
+            source: row.get(14)?,
+            source_detail: row.get(15)?,
         })
     }
 
@@ -133,6 +135,7 @@ impl CertificateRow {
             id: self.id,
             tenant_id: self.tenant_id,
             primary_domain: self.primary_domain,
+            note: self.note,
             sans,
             issuer: self.issuer.unwrap_or_default(),
             serial: self.serial.unwrap_or_default(),
@@ -396,6 +399,30 @@ impl Database {
             .list_certificate_bindings(tenant, Some(certificate.id))
             .await?;
         Ok(certificate)
+    }
+
+    /// Edit the free-form note on a certificate.
+    pub async fn update_certificate_note(
+        &self,
+        id: i64,
+        tenant: &str,
+        note: &str,
+    ) -> Result<Certificate> {
+        {
+            let conn = self.lock().await;
+            let updated = conn.execute(
+                "UPDATE certificate SET note = ?1, updated_at = ?2
+                  WHERE id = ?3 AND tenant_id = ?4",
+                params![note.trim(), chrono::Utc::now().to_rfc3339(), id, tenant],
+            )?;
+            if updated == 0 {
+                return Err(ClientError::RecordNotFound {
+                    table: "certificate".into(),
+                    id,
+                });
+            }
+        }
+        self.certificate_in_tenant(id, tenant).await
     }
 
     /// Create a certificate identity with no material, returning its row.
